@@ -8,9 +8,11 @@ A Windows tray app that records Teams and Google Meet, transcribes meetings on y
 
 ![SpokenMark showing separate audio meters for participants, microphone and mix](docs/images/Apercu-simulation.png)
 
-## Project partner
+## Project sponsor
 
-[Manifst.net](https://manifst.net/) is a SpokenMark partner and contributes its expertise in project management.
+[**Manifst.net**](https://manifst.net/) sponsors SpokenMark and contributes its expertise in project management.
+
+In the Windows app, open **Settings → About** or select **About SpokenMark** from the tray menu.
 
 ## Installation
 

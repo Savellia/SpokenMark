@@ -137,15 +137,15 @@ internal sealed class UpdateChannel {
   }catch{/* Offline starts must never block capture. */}
  }
 }
-internal sealed class AboutWindow:SpokenForm {
+internal sealed class LanguageUpdatesWindow:SpokenForm {
  readonly Label status;
  readonly Button check,install;
  UpdateChannel channel;
  UpdateChannel.Release release;
  bool downloading;
- internal AboutWindow(){
+ internal LanguageUpdatesWindow(){
   Text=Lang.T("SpokenMark   ·   Langue et mises à jour","SpokenMark   ·   Language and updates");
-  ClientSize=new Size(600,485);StartPosition=FormStartPosition.CenterParent;
+  ClientSize=new Size(600,430);StartPosition=FormStartPosition.CenterParent;
   FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
   BackColor=Ui.Paper;Font=Ui.Face();AutoScaleMode=AutoScaleMode.None;
   Ui.Mark(this,24,20,36);
@@ -181,9 +181,6 @@ internal sealed class AboutWindow:SpokenForm {
   }catch{status.Text=Lang.T("Canal de mise à jour invalide.","Invalid update channel.");}
   auto.Enabled=check.Enabled=channel!=null;
   if(channel==null)auto.Checked=false;
-  var link=Ui.Put(this,new LinkLabel{Text="Manifst.net",LinkColor=Ui.Teal,Font=Ui.Face(10,true),TextAlign=ContentAlignment.MiddleLeft},26,422,105,38);
-  link.LinkClicked+=delegate{try{Process.Start(new ProcessStartInfo("https://manifst.net/"){UseShellExecute=true});}catch{}};
-  Ui.Text(this,Lang.T("Partenaire de SpokenMark en gestion de projet","SpokenMark’s project management partner"),134,420,441,42,9.8f);
   FormClosing+=delegate(object sender,FormClosingEventArgs e){if(downloading&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
  }
  async void Check(){
@@ -211,5 +208,43 @@ internal sealed class AboutWindow:SpokenForm {
    status.Text=Lang.T("Confirme la mise à jour dans Windows.","Confirm the update in Windows.");
   }catch{if(!IsDisposed)status.Text=Lang.T("Installation interrompue. La version actuelle est conservée.","Installation stopped. Your current version was kept.");}
   finally{downloading=false;if(!IsDisposed)install.Enabled=check.Enabled=true;}
+ }
+}
+
+internal sealed class AboutWindow:SpokenForm {
+ internal const string SponsorUrl="https://manifst.net/";
+ internal static void Open(Form owner){
+  using(var dialog=new AboutWindow()){
+   if(owner!=null&&owner.Visible)dialog.ShowDialog(owner);
+   else{dialog.StartPosition=FormStartPosition.CenterScreen;dialog.ShowDialog();}
+  }
+ }
+ internal AboutWindow(){
+  Text=Lang.T("À propos de SpokenMark","About SpokenMark");
+  ClientSize=new Size(572,390);StartPosition=FormStartPosition.CenterParent;
+  FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
+  BackColor=Ui.Paper;Font=Ui.Face();AutoScaleMode=AutoScaleMode.None;
+  Ui.Mark(this,28,25,48);
+  Ui.Text(this,"SpokenMark",92,15,450,42,18,true);
+  Ui.Text(this,"Version "+UpdateChannel.Current.ToString(3)+"    ·    Windows",94,53,446,26,10);
+  Ui.Text(this,Lang.T("Enregistre, transcris et retrouve les passages de tes réunions sur ce PC.",
+    "Record, transcribe and search your meetings on this PC."),30,88,512,50,11);
+  var card=Ui.Put(this,new Sheet(),26,150,520,152);
+  Ui.Text(card,Lang.T("Sponsor du projet","Project sponsor"),20,12,470,27,10,true).ForeColor=Ui.Muted;
+  var link=Ui.Put(card,new LinkLabel{
+   Name="SponsorLink",Text="Manifst.net",Font=Ui.Face(16,true),LinkColor=Ui.Teal,ActiveLinkColor=Ui.Ink,
+   VisitedLinkColor=Ui.Teal,LinkBehavior=LinkBehavior.HoverUnderline,TextAlign=ContentAlignment.MiddleLeft,
+   AccessibleName=Lang.T("Ouvrir Manifst.net dans le navigateur","Open Manifst.net in the browser"),
+   AccessibleDescription=SponsorUrl,TabStop=true
+  },18,39,185,42);
+  link.LinkClicked+=delegate{
+   try{Process.Start(new ProcessStartInfo(SponsorUrl){UseShellExecute=true});}
+   catch{Ui.Alert(this,Lang.T("Impossible d’ouvrir le navigateur. Adresse du site","Could not open your browser. Website")+"\n"+SponsorUrl,"SpokenMark");}
+  };
+  Ui.Text(card,Lang.T("Manifst.net soutient SpokenMark et apporte son expertise en gestion de projet.",
+    "Manifst.net supports SpokenMark with its project management expertise."),20,83,474,56,10.5f);
+  Ui.Text(this,Lang.T("Code original sous licence MIT","Original code licensed under MIT"),30,325,363,39,10);
+  var close=Ui.Action(this,Lang.T("Fermer","Close"),416,322,130,42,null,true);
+  close.DialogResult=DialogResult.OK;AcceptButton=CancelButton=close;ActiveControl=close;
  }
 }

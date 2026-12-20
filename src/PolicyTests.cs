@@ -108,11 +108,19 @@ static class PolicyTests {
   Check(asked==2&&CaptureChoice.Automatic&&CaptureChoice.Microphone,"Explicit first-run acceptance");
   var initial=StoragePolicy.Read();
   Check(!initial.Encrypt&&initial.Days==0,"Default keeps all archives");
-  Snapshot(new AboutWindow(),"about");
+  using(var about=new AboutWindow()){
+   var link=about.Controls.Find("SponsorLink",true).OfType<LinkLabel>().Single();
+   Check(link.Text=="Manifst.net"&&link.AccessibleDescription=="https://manifst.net/"&&link.TabStop,"Sponsor link and accessible target");
+   Check(about.Text==Lang.T("À propos de SpokenMark","About SpokenMark"),"Localized About title");
+   Snapshot(about,"about");
+  }
+  Snapshot(new LanguageUpdatesWindow(),"language-updates");
   Snapshot(new WelcomeChoice(),"welcome");
   Snapshot(new PrivacyWindow(),"privacy");
   using(var frame=new SpokenForm{ClientSize=new Size(1032,622)}){
-   frame.Controls.Add(new Preferences(new ComboBox()));Snapshot(frame,"preferences");
+   frame.Controls.Add(new Preferences(new ComboBox()));
+   Check(frame.Controls.Find("AboutButton",true).Single().Text==Lang.T("À propos","About"),"About button");
+   Snapshot(frame,"preferences");
   }
   string dir=Directory.CreateDirectory(Path.Combine(Speech.Root,"Teams_2026-12-18_09-10-11-222")).FullName;
   var policy=initial.Change(true,30);

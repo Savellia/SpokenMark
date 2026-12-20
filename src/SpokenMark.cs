@@ -496,6 +496,7 @@ class Dashboard:SpokenForm {
   var stop=menu.Items.Add(Lang.T("Arrêter et sauvegarder","Stop and save"),null,delegate{if(rec!=null){blocked=true;End();}});
   menu.Items.Add(Lang.T("Mes fichiers","My files"),null,delegate{Process.Start("explorer.exe","\""+Directory.CreateDirectory(dir).FullName+"\"");});
   menu.Items.Add(new ToolStripSeparator());
+  menu.Items.Add(Lang.T("À propos de SpokenMark","About SpokenMark"),null,delegate{AboutWindow.Open(this);});
   menu.Items.Add(Lang.T("Quitter SpokenMark","Quit SpokenMark"),null,delegate{exiting=true;Close();});
   menu.Opening+=delegate{toggle.Text=mic.Checked?Lang.T("Couper la piste micro","Mute microphone track"):Lang.T("Inclure le micro","Include microphone");toggle.Enabled=mic.Enabled;stop.Enabled=rec!=null;};
   tray.ContextMenuStrip=menu;tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)OpenPanel();};

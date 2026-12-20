@@ -12,10 +12,11 @@ class Preferences:UserControl {
  static void Set(string name,bool check){if(check)File.WriteAllText(Flag(name),"");else if(File.Exists(Flag(name)))File.Delete(Flag(name));}
  public Preferences(ComboBox output){
   Directory.CreateDirectory(Speech.Root);Dock=DockStyle.Fill;Size=new Size(1032,622);BackColor=Ui.Paper;Font=Ui.Face();ForeColor=Ui.Ink;
-  Ui.Text(this,Lang.T("Réglages","Settings"),26,15,570,42,19,true);
-  Ui.Text(this,Lang.T("Les modifications sont enregistrées sur ce PC.","Changes are saved on this computer."),28,56,660,23);
+  Ui.Text(this,Lang.T("Réglages","Settings"),26,15,415,42,19,true);
+  Ui.Text(this,Lang.T("Les modifications sont enregistrées sur ce PC.","Changes are saved on this computer."),28,56,438,23);
+  Ui.Action(this,Lang.T("À propos","About"),589,23,134,41,()=>AboutWindow.Open(FindForm()),false,Ui.RT).Name="AboutButton";
   Ui.Action(this,Lang.T("Langue et mises à jour","Language and updates"),735,23,269,41,delegate{
-   using(var window=new AboutWindow())window.ShowDialog(FindForm());
+   using(var window=new LanguageUpdatesWindow())window.ShowDialog(FindForm());
   },false,Ui.RT);
   var left=Ui.Put(this,new Sheet(),28,97,414,264);
   Ui.Text(left,Lang.T("Capture et stockage","Recording and storage"),20,13,370,32,13,true);

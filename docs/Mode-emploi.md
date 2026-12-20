@@ -87,6 +87,8 @@ Sur les nouvelles transcriptions, sélectionne un mot puis clique sur **Écouter
 
 Une pause nette d’environ une seconde après un passage parlé permet de relancer la détection de langue. Le calcul peut prendre plus de temps. Une alternance sans pause, des voix simultanées et des noms propres peuvent toujours produire des omissions.
 
-## Partenaire
+## Sponsor du projet
 
-[Manifst.net](https://manifst.net/) est partenaire de SpokenMark et apporte son expertise en gestion de projet.
+[Manifst.net](https://manifst.net/) est sponsor et partenaire de SpokenMark. Son équipe apporte son expertise en gestion de projet.
+
+Ouvre **Réglages → À propos** ou choisis **À propos de SpokenMark** dans le menu de la barre système. La fenêtre indique la version installée et donne accès au site du sponsor. Le lien ne s’ouvre que sur demande.

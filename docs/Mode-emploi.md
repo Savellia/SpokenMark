@@ -1,0 +1,68 @@
+# SpokenMark • Windows x64
+
+Ouvre **SpokenMark.exe** ou clique sur l’icône dans la barre système. La croix masque la fenêtre et laisse la détection active. Pour arrêter le moniteur, choisis **Quitter SpokenMark** dans le menu de l’icône. Une transcription déjà lancée peut continuer.
+
+| Vue | Pour quoi faire | Raccourci |
+|---|---|---|
+| Capture | Vérifier les trois pistes, le micro et le démarrage automatique, lancer ou arrêter une capture | Ctrl + 1 |
+| Transcriptions | Suivre les calculs, lire, copier ou écouter une réunion | Ctrl + 2 |
+| Recherche | Rechercher dans plusieurs réunions et retrouver le contexte d’un extrait | Ctrl + 3 ou Ctrl + K |
+| Réglages | Choisir le moteur et la sortie manuelle, gérer le stockage et les accès MCP | Ctrl + 4 |
+
+L’état de la capture reste visible en haut à droite. Clique dessus pour revenir aux pistes. La sortie choisie dans **Réglages** concerne le mode manuel. Les deux interrupteurs de **Capture** sont actifs par défaut à chaque lancement du moniteur.
+
+![Les trois pistes au repos](images/Apercu-simulation.png)
+
+## Avant la réunion
+
+Prévenir les participants et recueillir leur accord. Aucune invitation, notification aux autres ou synchronisation réseau n’est intégrée. Le micro Windows est inclus par défaut, indépendamment du bouton muet dans Teams ou Meet. Pour l’exclure, désactiver **Mon microphone** dans Capture. En mode automatique la détection utilise les sessions de micro et, sur le Web, les titres des fenêtres. Afficher l’onglet au début de la réunion. Une salle d’attente peut déclencher une capture et un appel en écoute seule peut être manqué. Les autres onglets d’un même navigateur peuvent être audibles. En mode manuel, toute la sortie sélectionnée est capturée.
+
+## Pendant et après
+
+- Le moniteur contrôle les crêtes des pistes reçues et du mixage. Si l’isolation Teams échoue pendant qu’une sortie Teams émet un signal, SpokenMark peut basculer sur la sortie entière, notifications et autres sons compris. Il surveille les changements de micro pour la session détectée. Un périphérique de sortie changé après le repli est recherché lorsque la piste devient silencieuse. Les notifications de silence sont indicatives. Vérifier les sources après un changement de casque.
+- L’onglet Transcriptions montre les réunions et permet de suspendre et reprendre le traitement après le passage courant. Les premiers extraits apparaissent après au moins 27 secondes de capture plus le calcul. La vitesse dépend du PC. Le brouillon évolue quand les pistes sont réunies. Le pourcentage et le temps approximatif concernent la piste courante. L’estimation devient disponible après un premier passage calculé et peut varier avec les silences.
+- Un double-clic sur une ligne lance le mixage à son horodatage une fois la capture terminée. Dans cette vue, le champ de recherche parcourt uniquement la transcription ouverte. Entrée passe à l’occurrence suivante. Les commandes de copie utilisent le presse-papiers Windows. « Retranscrire » recalcule les passages. Le précédent fichier final reste présent jusqu’à la fin du recalcul.
+- « Mes fichiers » ouvre %LOCALAPPDATA%\SpokenMark\Audio. Les fichiers transcript.txt et transcript.srt reprennent les deux sources, sans traduction. Les voix des participants restent regroupées. La détection automatique de la langue travaille sur des passages de 27 secondes au plus. Les phrases très courtes, les langues superposées, les noms propres, les chiffres et les changements de langue rapides peuvent produire des erreurs.
+
+## Recherche dans toutes les réunions
+
+Ouvre **Recherche** dans la fenêtre ou le menu de l’icône de la barre système. Choisis **Mots**, **Expression** ou **Sens FR / EN**, puis saisis ta recherche. Double-clique sur un résultat pour voir son contexte. Les boutons **Lecteur**, **Annoter** et **Notes** fonctionnent sur la sélection. **Accès MCP** permet d’exclure des réunions. Voir le [guide du connecteur local](MCP.md) pour le fonctionnement et la configuration en lecture seule.
+
+## Partage distant facultatif
+
+Pour garder la même adresse, ouvre **Réglages → Partage distant → Configurer l’URL fixe**. Autorise Wrangler dans ton navigateur avec un compte Cloudflare Workers Free. SpokenMark prépare l’adresse sans commande PowerShell. Le navigateur peut demander de réserver un sous-domaine gratuit la première fois. Vérifie les réunions cochées, clique sur **Partager** et attends **Partage actif**. Copie l’URL complète dans Claude ou ChatGPT avec OAuth et inscription dynamique (DCR). Colle le code unique uniquement sur la page SpokenMark correspondant à cette adresse. Sans configuration, tu obtiens une adresse temporaire différente à chaque session.
+
+Avec une URL fixe, active **Partage automatique** pour rendre accessibles toutes les transcriptions terminées, y compris les futures. Pour une exclusion durable, coche la réunion dans **Accès MCP** puis clique sur **Appliquer**. Le partage démarre en arrière-plan avec SpokenMark et reprend après une coupure réseau. Il reste actif tant que le PC est éveillé, connecté et que l’application fonctionne. Une nouvelle validation OAuth peut être demandée par le service.
+
+En mode manuel, les réunions terminées et accessibles sont cochées par défaut. Décoche celles à garder privées pour cette session et clique sur **Partager**. La sélection reste fixe pendant une heure au maximum.
+
+**La croix et le bouton Masquer laissent le partage actif**. Clique sur l’icône de partage près de l’horloge ou choisis **Partage distant** pour retrouver la même session. Pour couper l’accès, clique sur **Arrêter le partage** dans la fenêtre ou par clic droit sur cette icône. Cette commande désactive aussi la reprise automatique. Quitter SpokenMark ferme la connexion et conserve le réglage pour la prochaine ouverture. **Révoquer les accès** oublie les connexions autorisées sans changer l’URL fixe. Le [guide de partage](MCP.md) détaille les étapes et les limites.
+
+Le client distant peut lire l’intégralité des textes sélectionnés. Les passages consultés transitent par Cloudflare et le service connecté. Les notes et les fichiers audio restent sur le PC. Sans session distante, la recherche fonctionne toujours localement.
+
+## Préférences et récupération
+
+La version standard utilise le moteur de référence. Sur une installation avec le moteur optimisé, le mode automatique privilégie l’encodeur OpenVINO sur GPU Intel. Le calcul utilise trois threads CPU en direct et cinq après la réunion. En cas d’erreur, SpokenMark essaie le CPU optimisé puis le moteur initial. Le chargement initial inclut la compilation du cache sur le GPU. Les réglages permettent de choisir le processeur ou le moteur d’origine, de différer le calcul jusqu’à la fin de la capture et de désactiver FLAC pour les prochaines réunions.
+
+### Mémoire et activité en arrière-plan
+
+Quand SpokenMark est masqué, les jauges et la lecture automatique de l’historique s’arrêtent. La détection des appels continue toutes les deux secondes. L’animation reprend sur le moniteur pendant la capture.
+
+Le calcul des transcriptions se fait dans un processus distinct. Dans le Gestionnaire des tâches, le moniteur, la file de transcription et le moteur Whisper peuvent donc apparaître séparément. Après un calcul, le moteur se ferme avant la compression FLAC. En direct, il se décharge après environ 35 à 39 secondes sans nouveau passage à calculer. Le premier passage suivant peut prendre plus de temps. La file relit les passages validés après un redémarrage.
+
+Si l’état « Mémoire faible • reprise automatique » apparaît, la file conserve les passages terminés. SpokenMark revérifie la disponibilité de mémoire toutes les 15 secondes. Il attend au moins 2 200 Mio de RAM disponible et 3 072 Mio de marge d’engagement Windows avant de charger le moteur. En cours de traitement, si ces marges passent sous 512 ou 768 Mio respectivement, le moteur est libéré entre les passages. Cette attente peut durer tant que la mémoire reste occupée. La détection et la capture continuent indépendamment.
+
+Pour réserver davantage de ressources à Teams ou Meet, décocher « Transcrire pendant la réunion » dans Réglages. Ce choix s’applique aux réunions suivantes et le traitement se lance automatiquement à la fin de la capture.
+
+Pour les nouvelles réunions, les WAV temporaires sont vidés régulièrement. En cas d’interruption le programme tente de réparer les longueurs des en-têtes lors de la reprise du traitement. Les dernières secondes non écrites peuvent manquer. Après transcription complète, les pistes et le mixage sont convertis en FLAC et leur contenu PCM est vérifié après décodage avant retrait du WAV temporaire. Cette conversion ne concerne pas les WAV des anciennes versions. En cas de manque d’espace ou d’échec, vérifier les WAV conservés. Une ancienne piste secours.wav est alignée avec offset.txt.
+
+Les enregistrements, transcriptions et notes restent en local sans chiffrement applicatif. La recherche **Sens FR / EN** conserve séparément un index chiffré pour le compte Windows. Cet index se met à jour lors des recherches. Pour le supprimer, ouvrir **Recherche → Accès MCP → Vider l’index**. Voir le [guide du connecteur](MCP.md).
+
+Ne pas déplacer les fichiers de travail pendant la capture ou la transcription. La première installation du moteur nécessite ses dépendances et modèles. Le mode local ne requiert aucun compte en ligne et ne fait aucun appel réseau. Seul le partage distant facultatif ouvre une connexion. Les outils de compilation et Python ne sont pas nécessaires pour exécuter l’application.
+
+
+## Installation et mise à jour
+
+Extrais tout le dossier dans un emplacement durable et lance **SpokenMark-Install.exe**. Il crée les raccourcis du menu Démarrer et du démarrage Windows pour ton compte. Pour un lancement ponctuel, ouvre **SpokenMark.exe**. Garde les exécutables et les sous-dossiers ensemble.
+
+Le profil se trouve sous %LOCALAPPDATA% dans le dossier SpokenMark. Lors d’une migration, le dossier EchoLocal existant reste utilisé en l’absence de nouveau profil. Ne crée pas de deuxième profil. Quitte l’application via l’icône près de l’horloge avant de remplacer les binaires. Les mises à jour de la version portable sont manuelles.

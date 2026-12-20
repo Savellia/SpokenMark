@@ -1,0 +1,43 @@
+<img src="artwork/mark-150.png" width="72" alt="SpokenMark logo">
+
+# SpokenMark
+
+A Windows tray app that records Teams and Google Meet, transcribes meetings on your computer, and finds the moment a decision was made. Ask in French, find the answer in English, then play the surrounding audio.
+
+[Guide en français](docs/Mode-emploi.md) · [MCP guide](docs/MCP.md) · [Build and test](CONTRIBUTING.md) · [Privacy and security](SECURITY.md)
+
+![SpokenMark showing separate audio meters for participants, microphone and mix](docs/images/Apercu-simulation.png)
+
+## Installation
+
+This is a local preview. There is no public release or download server yet. Build it from source using the [Windows build instructions](CONTRIBUTING.md).
+
+1. Keep the entire build output together in a folder you control. The desktop interface is in French.
+2. Run **SpokenMark-Install.exe** to add Start menu and sign-in shortcuts for this Windows account. The installer uses the current folder in place. For a portable launch, open **SpokenMark.exe** directly.
+3. Before joining a meeting, tell participants about recording and obtain the required permissions. **Automatic recording and microphone capture are on by default.** Muting yourself in Teams or Meet does not mute the independent microphone track. Windows microphone access is required.
+4. Open **Capture** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quitter SpokenMark**.
+
+Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Windows audio stack. Detection depends on the client and browser exposing audio sessions. When application capture stays silent, output capture may include notifications and other audio. Test a short meeting on your own setup.
+
+## Try it in three steps
+
+**Record.** Join a call or start a manual recording. Check Participants and Mon microphone. The mix combines these tracks. Participants is a group channel. The app does not identify individual speakers.
+
+**Read.** Open Transcriptions to follow progress. Whisper Large v3 Turbo runs locally. French and English can alternate. Short switches, overlapping voices, names and accents can produce errors. Verify important passages against the original audio.
+
+**Find.** Press Ctrl+K, select Sens FR / EN and try “Qui va envoyer la facture ?”. In the sample below, the first match is “I will forward the new invoice tomorrow.” Open the result to see context and play the passage. All screenshots use synthetic data.
+
+![A French query matching an English transcript](docs/images/Apercu-MCP.png)
+
+## Where data goes
+
+- Capture, transcription and search work offline after installation. Audio, transcripts and notes are ordinary local files. The semantic index is encrypted for the Windows user. It is built on demand.
+- New profiles use `%LOCALAPPDATA%\SpokenMark`. Upgrades reuse the existing EchoLocal profile when no new profile exists. This preserves recordings, exclusions and pairing. Existing relay addresses can retain their old name.
+- **Local MCP** uses `SpokenMark-MCP.exe --stdio`. The installer creates `spokenmark.mcp.json` in the profile. A connected client can forward retrieved text to its own provider. Review exclusions in **Recherche → Accès MCP**.
+- **Remote MCP is optional.** An authorized client can request text and metadata from the enabled meetings. Automatic sharing includes future completed transcripts, except exclusions. Closing the window keeps sharing active. Use **Arrêter le partage** to disable automatic reconnection and **Révoquer les accès** to revoke pairings. [Self-hosting](docs/hosting.md) is available as an alternative to the managed relay.
+
+## Maintenance
+
+[Updating or uninstalling](docs/updates.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY.md) · [MIT license for original work](LICENSE)
+
+The portable app has no background updater. No account is needed for local use. An optional provider, hosted service or external AI client may have separate terms or charges.

@@ -1,0 +1,67 @@
+param(
+ [string]$BuildDir = (Join-Path $PSScriptRoot '..\build'),
+ [string]$Destination = (Join-Path $PSScriptRoot '..\dist'),
+ [string]$CertificateThumbprint,
+ [uri]$BaseUrl
+)
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path "$PSScriptRoot\..").Path
+$build=(Resolve-Path $BuildDir).Path
+$out=(Resolve-Path "$build\outputs").Path
+if($BaseUrl -and (!$CertificateThumbprint -or $BaseUrl.Scheme -ne 'https' -or $BaseUrl.UserInfo -or $BaseUrl.Query -or $BaseUrl.Fragment)){
+ throw 'A signed build and an HTTPS directory are required to create an update feed.'
+}
+if(!(Test-Path "$out\Whisper\ggml-large-v3-turbo.bin")){throw 'Build the full application first.'}
+if(!(Test-Path "$build\inventory.json")){throw 'Missing build inventory.'}
+$dist=(New-Item -ItemType Directory -Force $Destination).FullName
+$sdk=Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe"|Sort-Object FullName -Descending|Select-Object -First 1
+if(!$sdk){throw 'Windows SDK with MakeAppx is required.'}
+$vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+& "$vs\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /target:winexe /deterministic+ /optimize+ "/out:$build\SpokenMark-Startup.exe" "/win32icon:$root\src\SpokenMark.ico" "$root\src\Startup.cs" "$root\src\Version.cs"
+if($LASTEXITCODE){throw 'Startup helper failed'}
+[xml]$manifest=Get-Content "$root\packaging\AppxManifest.xml" -Raw
+$identity=$manifest.Package.Identity
+if($CertificateThumbprint){
+ if($CertificateThumbprint -notmatch '^[0-9a-f]{40}$'){throw 'Invalid signing certificate reference'}
+ $cert=Get-Item "Cert:\CurrentUser\My\$CertificateThumbprint"
+ if(!$cert.HasPrivateKey){throw 'Missing signing key'}
+ $identity.Publisher=$cert.Subject
+}
+$manifest.Save("$build\AppxManifest.xml")
+$mapping=@('[Files]', ('"{0}\AppxManifest.xml" "AppxManifest.xml"' -f $build),
+ ('"{0}\SpokenMark-Startup.exe" "SpokenMark-Startup.exe"' -f $build))
+foreach($size in 44,50,150){$mapping+=('"{0}\artwork\mark-{1}.png" "Assets\mark-{1}.png"' -f $root,$size)}
+$inventory=Get-Content "$build\inventory.json" -Raw | ConvertFrom-Json -AsHashtable
+foreach($name in $inventory.Keys){
+ if($name -eq 'SpokenMark-Install.exe'){continue}
+ if($name -notmatch '^[a-zA-Z0-9_./-]+$' -or $name -match '\.\.|^/|\.mcp\.json$|\.(wav|flac|mp3|log|dat|pfx|key)$'){throw 'Unexpected file'}
+ $file=Get-Item -LiteralPath (Join-Path $out $name)
+ if(($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash $file.FullName).Hash -ne $inventory[$name]){throw 'Build output changed. Rebuild before packaging.'}
+ $mapping+=('"{0}" "{1}"' -f $file.FullName,$name.Replace('/','\'))
+}
+$mapping|Set-Content "$build\files.map" -Encoding utf8BOM
+$base="SpokenMark-$($identity.Version)-x64.msix"
+$package="$dist\$base"
+if(Test-Path $package){throw 'Choose a new destination or increment the package version.'}
+& $sdk.FullName pack /nc /f "$build\files.map" /p $package | Select-Object -Last 8
+if($LASTEXITCODE){throw 'MakeAppx failed'}
+if($CertificateThumbprint){
+ $sign=Join-Path $sdk.DirectoryName signtool.exe
+ & $sign sign /sha1 $CertificateThumbprint /fd SHA256 $package
+ if($LASTEXITCODE){throw 'Signing failed'}
+ & $sign verify /pa $package
+ if($LASTEXITCODE){throw 'Signature verification failed'}
+}
+if($BaseUrl){
+ $uri=$BaseUrl.AbsoluteUri.TrimEnd('/')
+ $publisher=[Security.SecurityElement]::Escape($identity.Publisher)
+ $version=$identity.Version
+ @"
+<?xml version="1.0" encoding="utf-8"?>
+<AppInstaller xmlns="http://schemas.microsoft.com/appx/appinstaller/2018" Uri="$uri/SpokenMark.appinstaller" Version="$version">
+ <MainPackage Name="$($identity.Name)" Publisher="$publisher" Version="$version" ProcessorArchitecture="x64" Uri="$uri/$base"/>
+ <UpdateSettings><OnLaunch HoursBetweenUpdateChecks="24"/><AutomaticBackgroundTask/></UpdateSettings>
+</AppInstaller>
+"@ | Set-Content "$dist\SpokenMark.appinstaller" -Encoding utf8
+}
+"$( (Get-FileHash $package).Hash )  $base"|Set-Content "$package.sha256" -Encoding ascii

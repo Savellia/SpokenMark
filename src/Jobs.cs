@@ -1,0 +1,285 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Windows.Forms;
+using System.Drawing;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Runtime.InteropServices;
+using NAudio.Wave;
+static class Speech {
+ public static string Root=Path.Combine(UserData.Root,"Audio");
+ static string engine=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Whisper");
+ public static string pref=Path.Combine(Path.GetDirectoryName(Root),"moteur.txt");
+ public static string Config { get{try{return File.ReadAllText(pref).Trim();}catch{return "Auto";}}}
+ public static string PathIn(string d,string name){return Path.Combine(d,name);}
+ static LocalEngine local;
+ static string device="";static int jobs=5;
+ static bool failedGpu,failedNative;
+ static bool pauseRequested;
+ static readonly Stopwatch lastDecode=new Stopwatch();
+ static byte[] windowBuffer;
+ [StructLayout(LayoutKind.Sequential)]
+ struct MemoryInfo {
+  public uint size,load;
+  public ulong physical,free,commit,available,address,unused,extended;
+ }
+ [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MemoryInfo m);
+ [DllImport("kernel32.dll")] static extern bool QueryUnbiasedInterruptTime(out ulong ticks);
+ static double AwakeSeconds(){
+  ulong ticks;return QueryUnbiasedInterruptTime(out ticks)?ticks/10000000.0:Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency;
+ }
+ static bool HasRoom(bool warm){
+  var m=new MemoryInfo{size=(uint)Marshal.SizeOf(typeof(MemoryInfo))};
+  if(!GlobalMemoryStatusEx(ref m))return true;
+  // Distinct start/stop thresholds prevent reloading the model after every passage.
+  return warm?(m.free>>20)>=512&&(m.available>>20)>=768:
+              (m.free>>20)>=2200&&(m.available>>20)>=3072;
+ }
+ static bool Ready(string dir){
+  if(HasRoom(local!=null))return true;
+  Release();
+  Save(PathIn(dir,"etat.txt"),"Mémoire faible • reprise automatique");
+  do{
+   for(int i=0;i<15;i++){
+    if(Paused(dir)||!File.Exists(PathIn(dir,"pending"))){pauseRequested=true;return false;}
+    Thread.Sleep(1000);
+   }
+  }while(!HasRoom(false));
+  return true;
+ }
+ static void SetState(string path,string value){
+  if(!File.Exists(path)||File.ReadAllText(path)!=value)Save(path,value);
+ }
+ public static void Save(string p,string content){
+  string tmp=p+".saving";
+  for(int n=0;;n++){
+   try{File.WriteAllText(tmp,content,Encoding.UTF8);if(File.Exists(p))File.Replace(tmp,p,null);else File.Move(tmp,p);return;}
+   catch(IOException){if(n==6)throw;Thread.Sleep(40);}
+  }
+ }
+ public static void Retry(string d){
+  if(Live(d)||File.Exists(PathIn(d,"pending")))return;
+  Save(PathIn(d,"attempt"),Guid.NewGuid().ToString("N"));
+  Queue(d);
+ }
+ public static void Queue(string folder){
+  Save(PathIn(folder,"etat.txt"),"En attente");Save(PathIn(folder,"pending"),"");
+  if(!File.Exists(PathIn(folder,"apres"))||!Live(folder))Start();
+ }
+ public static void Start(){
+  Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--queue"){UseShellExecute=false,CreateNoWindow=true}).Dispose();
+ }
+ public static void Resume(){
+  Directory.CreateDirectory(Root);
+  foreach(var d in Directory.GetDirectories(Root))if(File.Exists(PathIn(d,"pending"))&&!File.Exists(PathIn(d,"pause"))){Start();break;}
+ }
+ public static bool Live(string d){return AudioFiles.Busy(PathIn(d,"capture.lock"))||AudioFiles.Busy(PathIn(d,"mix.wav"))||AudioFiles.Busy(PathIn(d,"secours.wav"));}
+ static bool Paused(string d){return File.Exists(PathIn(d,"pause"));}
+ static void Release(){lastDecode.Reset();if(local!=null){local.Dispose();local=null;}}
+ public static void Worker(){
+  using(var mutex=new Mutex(false,"Local\\SpokenMarkWhisper")){
+   try{if(!mutex.WaitOne(5000))return;}catch(AbandonedMutexException){}
+   try{
+    while(true){
+     bool more=false,waitForAudio=false;
+     foreach(var d in Directory.GetDirectories(Root)){
+      string flag=PathIn(d,"pending"),state=PathIn(d,"etat.txt");
+      if(!File.Exists(flag)||Paused(d))continue;
+      if((File.GetAttributes(d)&FileAttributes.ReparsePoint)!=0)continue;
+      try{
+       bool live=Live(d);
+       if(live&&!File.Exists(PathIn(d,"capture.lock"))){more=waitForAudio=true;continue;}
+       if(live&&File.Exists(PathIn(d,"apres")))continue;
+       waitForAudio|=live;
+       more=true;
+       if(!live&&File.Exists(PathIn(d,"capture.lock"))){
+        foreach(var stem in AudioFiles.Names)AudioFiles.CheckHeader(PathIn(d,stem+".wav"),true);
+        File.Delete(PathIn(d,"capture.lock"));
+       }
+       if(!live&&AudioFiles.Mix(d)==null)throw new IOException("Fichier audio manquant");
+       ProcessAudio(d,live);
+       if(pauseRequested||Paused(d)){Release();continue;}
+       if(live)continue;
+       Release();
+       string result="Transcription terminée";
+       if(File.Exists(PathIn(d,"capture.flac.tmp"))){
+        Save(state,"Vérification FLAC");
+        try{AudioFiles.Archive(d);}catch(Exception ex){result+=" • WAV conservé • "+ex.Message;}
+       }
+       Save(state,result);File.Delete(flag);
+      }catch(Exception e){
+       Release();
+       if(Live(d)){SetState(state,"Enregistrement • transcription différée");continue;}
+       Save(state,"Échec • "+e.Message);File.Delete(flag);
+      }
+     }
+     if(!more)return;
+     if(local!=null&&(lastDecode.Elapsed.TotalSeconds>=35||!HasRoom(true)))Release();
+     if(waitForAudio)Thread.Sleep(3200);
+    }
+   }finally{Release();mutex.ReleaseMutex();}
+  }
+ }
+ class Line {public TimeSpan start,end;public string text;}
+ class Preview {
+  public string key;
+  public readonly Dictionary<string,long> cursor=new Dictionary<string,long>();
+  public readonly List<Line> lines=new List<Line>();
+  public int published=-1;
+ }
+ static Preview liveState;
+ static string Stamp(TimeSpan t){return t.ToString(@"hh\:mm\:ss\,fff");}
+ static string Q(string path){return "\""+path+"\"";}
+ static void Mode(bool live){
+  string mode=Config;
+  bool available=File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Whisper","Fast","spokenmark-engine.exe"));
+#if TEST
+  available=true;
+#endif
+  string newDev=!available||failedNative||mode=="Référence"?"Référence":failedGpu||mode=="CPU"?"native":"GPU";
+  int newJobs=live?3:5;
+  if(device!=newDev||jobs!=newJobs){Release();device=newDev;jobs=newJobs;}
+ }
+ static void Decode(string wav,string output,bool live){
+  for(int attempt=0;attempt<3;attempt++){
+   Mode(live);
+   if(device=="Référence"){
+    var psi=new ProcessStartInfo(PathIn(engine,"whisper-cli.exe"),"-m ggml-large-v3-turbo.bin -t "+jobs+" -l auto --vad -vm vad.bin -osrt -of "+Q(output)+" -f "+Q(wav)){WorkingDirectory=engine,UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
+    using(var p=Process.Start(psi)){
+     try{p.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
+     p.OutputDataReceived+=delegate{};p.BeginOutputReadLine();p.ErrorDataReceived+=delegate{};p.BeginErrorReadLine();
+     if(!p.WaitForExit(600000)){p.Kill();throw new TimeoutException("Whisper");}
+     if(p.ExitCode!=0||!File.Exists(output+".srt"))throw new Exception("Whisper • code "+p.ExitCode);
+    }return;
+   }
+   try{
+    if(local==null)local=new LocalEngine(device,jobs);
+    local.Decode(wav,output);lastDecode.Restart();return;
+   }catch(Exception ex){
+    Release();if(device=="GPU")failedGpu=true;else failedNative=true;
+    File.AppendAllText(PathIn(Path.GetDirectoryName(wav),"moteur.log"),DateTime.Now+" • repli après "+device+" • "+ex.GetType().Name+Environment.NewLine);
+   }
+  }throw new Exception("Aucun moteur disponible");
+ }
+ static void AddLines(List<Line> lines,string text,string who,long at,int offset,bool rescue,string track){
+  foreach(string block in Regex.Split(text.Trim(),@"\r?\n\s*\r?\n")){
+   if(block.Length==0)continue;
+   var m=Regex.Match(block,@"(\d\d:\d\d:\d\d,\d{3}) --> (\d\d:\d\d:\d\d,\d{3})\s+([\s\S]+)");
+   if(!m.Success)throw new InvalidDataException("Sous-titre illisible");
+   var shift=TimeSpan.FromMilliseconds(at/32.0+(track=="secours"?offset:0));
+   var a=TimeSpan.Parse(m.Groups[1].Value.Replace(',','.'),System.Globalization.CultureInfo.InvariantCulture)+shift;
+   var b=TimeSpan.Parse(m.Groups[2].Value.Replace(',','.'),System.Globalization.CultureInfo.InvariantCulture)+shift;
+   if(track=="participants"&&rescue&&a.TotalMilliseconds>=offset)continue;
+   if(b<a)throw new InvalidDataException("Horodatage inversé");
+   lines.Add(new Line{start=a,end=b,text=who+"   "+m.Groups[3].Value.Trim()});
+  }
+ }
+ static string Subs(List<Line> lines){
+  var subs=new StringBuilder();int i=0;
+  foreach(var l in lines)subs.AppendLine((++i).ToString()).AppendLine(Stamp(l.start)+" --> "+Stamp(l.end)).AppendLine(l.text).AppendLine();
+  return subs.ToString();
+ }
+ static void Publish(string d,string note,List<Line> lines,bool final){
+  lines.Sort(delegate(Line a,Line b){return a.start.CompareTo(b.start);});
+  var txt=new StringBuilder(note);
+  foreach(var l in lines)txt.AppendLine(Stamp(l.start).Substring(0,8)+"   "+l.text).AppendLine();
+  if(lines.Count==0)txt.AppendLine(final?"Aucune parole détectée.":"En attente des premières paroles…");
+  if(final)Save(PathIn(d,"transcript.srt"),Subs(lines));
+  string output=PathIn(d,final?"transcript.txt":"brouillon.txt");string value=txt.ToString();
+  if(final)Save(output,value);else SetState(output,value);
+ }
+ static int Window(byte[] data,int n,bool full,out bool voicePresent){
+  int quiet=0,best=0,cut=0,voice=0,firstVoice=n;
+  for(int j=0;j+640<=n;j+=640){
+   double power=0;
+   for(int k=j;k<j+640;k+=2){double x=BitConverter.ToInt16(data,k);power+=x*x;}
+   if(power<320*65*65){
+    quiet++;
+    if(j>=32000*16&&quiet>best){best=quiet;cut=j+640-quiet*320;}
+    if(voice>=160&&quiet>=65&&j>32000*6){cut=j+640-quiet*320;best=quiet;break;}
+   }else{quiet=0;if(voice++==0)firstVoice=j;}
+  }
+  // Speech seen only in the look-ahead belongs to the next window.
+  int used=best>=65||(full&&best>=6)?cut:n;
+  voicePresent=firstVoice<used;
+  return used;
+ }
+ public static void Run(string d){try{ProcessAudio(d,false);}finally{Release();}}
+ static void ProcessAudio(string d,bool live){
+  Mode(live);pauseRequested=false;
+  bool rescue=File.Exists(PathIn(d,"secours.wav"));
+  int offset=rescue?int.Parse(File.ReadAllText(PathIn(d,"offset.txt"))):0;
+  string note=rescue?"Secours audio à partir de "+Stamp(TimeSpan.FromMilliseconds(offset))+". Avant ce point, les participants peuvent être absents.\r\n\r\n":"";
+  string state=PathIn(d,"etat.txt");
+  string attempt=PathIn(d,"attempt");
+  string suffix=File.Exists(attempt)?File.ReadAllText(attempt).Trim():"";
+  if(!Regex.IsMatch(suffix,"^([0-9a-f]{32})?$"))throw new IOException("Identifiant de traitement incorrect");
+  if(suffix!="")suffix="."+suffix;
+  // Only fully decided live windows advance the cursors. The final pass verifies
+  // the complete timeline and reuses the already validated SRT files on disk.
+  if(!live)liveState=null;
+  else if(liveState==null||liveState.key!=d+suffix)liveState=new Preview{key=d+suffix};
+  var lines=live?liveState.lines:new List<Line>();int tracks=0;
+  foreach(string track in new[]{"participants","secours","micro"}){
+   string prefix=PathIn(d,track),wav=prefix+".wav",who=track=="micro"?"Moi":"Participants";
+   bool temporary=false;
+   if(!File.Exists(wav)&&File.Exists(prefix+".flac")){wav=AudioFiles.Unpack(prefix+".flac");temporary=true;}
+   if(!File.Exists(wav))continue;
+   tracks++;int decoded=0;
+   try{
+    using(var stream=new FileStream(wav,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+    using(var r=new WaveFileReader(stream)){
+     if(r.WaveFormat.SampleRate!=16000||r.WaveFormat.Channels!=1||r.WaveFormat.BitsPerSample!=16)throw new Exception("Format de piste non pris en charge.");
+     var data=windowBuffer??(windowBuffer=new byte[32000*27]);long length=r.Length;
+     long cursor;
+     if(live&&liveState.cursor.TryGetValue(track,out cursor)){
+      if(cursor>length){liveState=null;throw new IOException("Piste raccourcie");}
+      r.Position=cursor;
+     }
+     if(!live)Save(state,"Analyse • "+who);
+     double spent=0,coverage=0;bool sound=false;
+     while(r.Position<length){
+      if(Paused(d)){pauseRequested=true;Release();return;}
+      long at=r.Position;
+      if(live&&length-at<=data.Length)break;
+      int n=r.Read(data,0,data.Length);if(n==0)break;
+      bool voice;
+      n=Window(data,n,at+n<length,out voice);
+      r.Position=at+n;
+      if(!voice){if(live)liveState.cursor[track]=r.Position;continue;}
+      sound=true;
+      string part=prefix+suffix+".auto.srt."+at,cache=part+".srt";
+      if(!File.Exists(cache)){
+       if(live&&decoded>=1)break;
+       if(!Ready(d))return;
+       var eta=coverage>0?(" • ≈ "+Math.Max(1,(int)Math.Ceiling(spent*(length-at)/coverage/60))+" min"):"";
+       Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(at*100/length)+" % • "+device+eta);
+       string audio=part+".wav",draft=part+".writing";
+       double started=AwakeSeconds();
+       try{
+        using(var writer=new WaveFileWriter(audio,r.WaveFormat))writer.Write(data,0,n);
+        Decode(audio,draft,live);Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(r.Position*100/length)+" % • "+device+eta);
+        var text=File.ReadAllText(draft+".srt");
+        AddLines(new List<Line>(),text,who,at,offset,rescue,track);
+        File.Move(draft+".srt",cache);
+       }finally{if(File.Exists(audio))File.Delete(audio);}
+       decoded++;spent+=AwakeSeconds()-started;coverage+=n;
+       AddLines(lines,File.ReadAllText(cache),who,at,offset,rescue,track);
+       if(!live)Publish(d,note,new List<Line>(lines),false);
+      }else AddLines(lines,File.ReadAllText(cache),who,at,offset,rescue,track);
+      if(live)liveState.cursor[track]=r.Position;
+     }
+     if(!sound&&!live&&!(rescue&&track=="participants"))note+=who+" • piste sans signal significatif.\r\n";
+    }
+   }finally{if(temporary)File.Delete(wav);}
+  }
+  if(tracks==0&&!live)throw new IOException("Aucune piste exploitable");
+  if(live&&lines.Count==liveState.published)return;
+  if(live&&lines.Count==0)SetState(state,"En direct • attente de parole");
+  Publish(d,note,lines,!live);
+  if(live)liveState.published=lines.Count;
+ }
+}

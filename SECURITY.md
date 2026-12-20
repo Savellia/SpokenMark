@@ -1,0 +1,20 @@
+# Security and privacy
+
+## Reporting a problem
+
+This project is in private preview. Report sensitive findings directly to the maintainer using the private channel through which you received the build. Before public launch the maintainer must set up and test a private disclosure channel. Do not post security details in a public issue.
+
+Send the version, Windows build, affected component, expected behavior, actual behavior and steps using **synthetic data only**. Never send real media, transcripts, client configuration, OAuth codes, access tokens, logs, remote URLs, profile folders or screenshots of private meetings.
+
+## Trust boundaries
+
+- The desktop app and its native helpers run with the Windows user's rights. Keep the installation directory writable only by trusted users. Review microphone access, the output fallback and recording permissions. A call application's mute button has no effect on a separately captured microphone.
+- Audio, transcripts, notes and some working files are ordinary local files. Diagnostic messages can contain file paths. Use Windows account permissions and device encryption. Local backups can contain the same information. DPAPI protects the semantic cache and remote profile under the current Windows user. It does not isolate processes running as that user.
+- MCP exclusions filter tools. They do not change Windows file permissions or retract previously delivered text. Local stdio starts read-only. Only enable the optional local note or playback actions for trusted software. Treat transcripts and client-provided text as untrusted input.
+- The remote gateway exposes five read-only tools. A proxy terminates TLS and can observe traffic. The connected service can store text it receives. Keep the pairing code private. In automatic mode, all current and future completed transcripts except exclusions become available to authorized services.
+- To respond to an exposed pairing, stop sharing, revoke existing access in the desktop app and remove the connector on the client. If the relay itself is compromised, take it offline and provision a fresh endpoint. Check exclusions before resuming.
+- No production credentials are required to develop or test. Never run online demos against real profiles. The offline checks use test executables and fixtures. Review staged files as well as running the automated source scan.
+
+## Release gate
+
+Review third-party notices, source provenance and current dependency advisories. Verify the source inventory, clean Windows build, synthetic permission tests, signed package and update path on a separate machine. Publish a support policy and a private report address before accepting public reports. The tests in this preview are regression checks, not an independent security assessment.

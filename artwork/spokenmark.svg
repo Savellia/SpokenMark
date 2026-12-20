@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" role="img" aria-label="SpokenMark">
+ <rect width="36" height="36" rx="10" fill="#006861"/>
+ <path stroke="white" stroke-width="3" stroke-linecap="round" d="M7 15v6m5-10v14m5-18v22m5-17v12"/>
+ <path fill="#92f5ce" d="M26 3h5v13l-3-3-2 3z"/>
+</svg>

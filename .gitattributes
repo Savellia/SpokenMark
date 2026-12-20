@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+
+# Preserve upstream license layout and unified patch context.
+licenses/* -whitespace
+src/License.txt -whitespace
+src/remote/stage/LICENSE-*.txt -whitespace
+*.patch -whitespace

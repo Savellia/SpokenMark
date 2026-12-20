@@ -119,7 +119,7 @@ def build():
     if not args.test_only:
         unzip('whisper.zip',work/'whisper')
         for f in (work/'whisper/Release').glob('*'):
-            if f.suffix=='.dll' or f.name=='whisper-cli.exe':copy(f,whisper)
+            if (f.suffix=='.dll' and f.name!='parakeet.dll') or f.name=='whisper-cli.exe':copy(f,whisper)
         for name in (model,'vad.bin'):copy(get(name),whisper)
         if args.accelerated:acceleration(sources)
     if args.tests:

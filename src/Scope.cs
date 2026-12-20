@@ -5,8 +5,8 @@ using System.Collections.Generic;
 
 class ScopeView : Control {
  readonly Color[] colors={Color.FromArgb(0,205,177),Color.FromArgb(117,170,255),Color.FromArgb(207,163,255)};
- readonly string[] titles={"Participants","Mon microphone","Mixage"};
- readonly string[] origins={"Son de la réunion","Entrée Windows","Participants et micro"};
+ readonly string[] titles={"Participants",Lang.T("Mon microphone","My microphone"),Lang.T("Mixage","Mix")};
+ readonly string[] origins={Lang.T("Son de la réunion","Meeting audio"),Lang.T("Entrée Windows","Windows input"),Lang.T("Participants et micro","Participants and microphone")};
  readonly int[,] history=new int[3,200];
  readonly int[] peak=new int[3];
  int next;
@@ -15,11 +15,11 @@ class ScopeView : Control {
  public ScopeView(){DoubleBuffered=true;ResizeRedraw=true;BackColor=Color.FromArgb(17,30,48);}
  public void ResetScope(){
   Array.Clear(history,0,history.Length);Array.Clear(peak,0,3);next=0;active=false;
-  origins[0]="Son de la réunion";origins[1]="Entrée Windows";micState="";Invalidate();
+  origins[0]=Lang.T("Son de la réunion","Meeting audio");origins[1]=Lang.T("Entrée Windows","Windows input");micState="";Invalidate();
  }
  public void SetSource(string remote,string mic){active=true;origins[0]=remote;origins[1]=mic;}
  public void UpdateScope(Capture c,bool enabled){
-  micState=c.warning!=""?"Indisponible":!enabled?"Coupé":"";
+  micState=c.warning!=""?Lang.T("Indisponible","Unavailable"):!enabled?Lang.T("Coupé","Muted"):"";
   int target=(int)(c.Time.TotalMilliseconds/50)-5;
   next=Math.Max(next,target-200);
   while(next<target){
@@ -48,7 +48,7 @@ class ScopeView : Control {
      g.FillEllipse(brush,23,center-14,9,9);
      Ui.LabelAt(g,titles[k],label,Color.White,42,center-23,waveStart-55,25);
      Ui.LabelAt(g,origins[k],small,faint,42,center+2,waveStart-53,23);
-     string db=!active?"En attente":k==1&&micState!=""?micState:peak[k]<10?"Silence":Db(peak[k]).ToString("0.0")+" dBFS";
+     string db=!active?Lang.T("En attente","Waiting"):k==1&&micState!=""?micState:peak[k]<10?"Silence":Db(peak[k]).ToString("0.0")+" dBFS";
      Ui.LabelAt(g,db,metric,peak[k]>=32760?Color.Orange:colors[k],end+10,center-26,Width-end-35,24,true);
      for(int i=0;i<=10;i++){int x=waveStart+(end-waveStart)*i/10;g.DrawLine(grid,x,y+14,x,y+hh-14);}
      g.DrawLine(rule,waveStart,center,end,center);

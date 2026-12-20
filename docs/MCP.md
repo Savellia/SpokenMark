@@ -140,3 +140,7 @@ Cette requête s’utilise après l’initialisation classique de la session. Le
 - **Accès MCP → Appliquer** efface l’index des réunions nouvellement exclues. Une exclusion manuelle par `.mcp-ignore` ou une suppression de dossier est prise en compte au prochain nettoyage, lors d’une recherche par sens. **Accès MCP → Vider l’index** efface les fichiers d’index de toutes les réunions. Les textes et les enregistrements restent disponibles. Les recherches ultérieures pourront recréer l’index.
 
 Le résultat de `search_semantic` inclut `index_stats`. Les compteurs `reused`, `encoded` et `duplicates` indiquent les passages relus, les nouveaux calculs et les doublons réutilisés au sein du calcul. `written` compte les fichiers écrits et `rebuilt` les index invalides détectés. Un nombre `errors` positif signale une persistance ou un nettoyage incomplet.
+
+## Confirmation du partage automatique
+
+À l’activation, une confirmation rappelle que les services déjà associés pourront lire aussi les futures transcriptions et les éléments décochés dans la sélection manuelle. Seules les exclusions MCP sont conservées. Cette confirmation concerne le passage en mode automatique. Les redémarrages conservent le choix enregistré. Sur le canal fixe, l’application confirme la sauvegarde locale chiffrée avant que la passerelle renvoie les nouveaux jetons au client.

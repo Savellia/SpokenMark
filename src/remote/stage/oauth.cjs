@@ -23,15 +23,21 @@ function params(raw){
  }
  return data;
 }
-function page(label,nonce,remember,automatic){
- return '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Accès à SpokenMark</title>'+
+function page(label,nonce,remember,automatic,english){
+ const lang=english?'en':'fr';
+ const title=english?'SpokenMark access':'Accès à SpokenMark';
+ return '<!doctype html><html lang="'+lang+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+title+'</title>'+
  '<style>body{background:#f3f6f9;color:#16273a;font:16px/1.5 system-ui;margin:0}main{max-width:415px;margin:6vh auto;background:white;padding:2rem;border:1px solid #d5e0e8;border-radius:20px}h1{font-size:1.55rem;line-height:1.25}b{color:#006861}input,button{box-sizing:border-box;font:inherit;width:100%;border:1px solid #91a6b8;border-radius:8px;padding:.65rem;margin:.5rem 0}button{background:#006861;color:white;cursor:pointer;font-weight:600}button+button{background:white;color:#16273a}small{display:block;color:#546679;margin-bottom:1.2rem}</style>'+
+ (english?
+ '<main><b>SpokenMark · Read only</b><h1>Allow '+label+' to read '+(automatic?'current and future meetings':'selected meetings')+'?</h1>'+
+ '<p>'+label+' can search and read '+(automatic?'all completed transcripts, including future meetings, except MCP exclusions.'+(remember?' Sharing restarts with SpokenMark.':' Sharing ends when you close the terminal.'):'the transcripts selected in SpokenMark for this session.')+' Requested text will leave this PC.'+(remember?' The connection can be reused for 30 days after its last refresh.':'')+'</p>'+
+ '<small>Audio, notes and other meetings stay private. Check this address against the session displayed on your PC.</small>':
  '<main><b>SpokenMark · Lecture seule</b><h1>Autoriser '+label+' à lire '+(automatic?'les réunions actuelles et futures':'les réunions sélectionnées')+' ?</h1>'+
  '<p>'+label+' pourra rechercher et lire '+(automatic?'toutes les transcriptions terminées, y compris les futures, sauf celles exclues dans Accès MCP.'+(remember?' Le partage redémarre avec SpokenMark.':' Le partage prend fin à la fermeture du terminal.'):'les transcriptions choisies dans SpokenMark pendant cette session.')+' Les textes consultés quitteront le PC.'+(remember?' La connexion pourra être réutilisée à chaque partage pendant 30 jours après son dernier renouvellement.':'')+'</p>'+
- '<small>Aucun accès aux pistes audio, aux notes ou aux autres réunions. Vérifie que cette adresse correspond à la session affichée sur ton PC.</small>'+
+ '<small>Aucun accès aux pistes audio, aux notes ou aux autres réunions. Vérifie que cette adresse correspond à la session affichée sur ton PC.</small>')+
  '<form method="post" action="/consent" autocomplete="off"><input type="hidden" name="request" value="'+nonce+'">'+
- '<label>Code à usage unique affiché par SpokenMark<input autofocus name="pin" maxlength="64" required type="password" autocomplete="one-time-code"></label>'+
- '<button name="accept" value="yes">Autoriser '+label+'</button><button name="accept" value="no" formnovalidate>Refuser</button></form></main></html>';
+ '<label>'+(english?'One-time code shown in SpokenMark':'Code à usage unique affiché par SpokenMark')+'<input autofocus name="pin" maxlength="64" required type="password" autocomplete="one-time-code"></label>'+
+ '<button name="accept" value="yes">'+(english?'Allow ':'Autoriser ')+label+'</button><button name="accept" value="no" formnovalidate>'+(english?'Deny':'Refuser')+'</button></form></main></html>';
 }
 function auth(issuer,deadline,notify,fixed){
  const resource=issuer+'/mcp',meta=issuer+'/.well-known/oauth-protected-resource/mcp';
@@ -98,7 +104,7 @@ function auth(issuer,deadline,notify,fixed){
   if(v.resource!==undefined&&v.resource!==resource)fail('invalid_target');
   if(v.scope!==undefined&&v.scope!==scope)fail('invalid_scope');
  }
- function authorize(query){
+ function authorize(query,english=false){
   clean();const a=params(query),client=clients.get(a.client_id);
   if(!client||!client.redirect_uris.includes(a.redirect_uri))fail('invalid_request');
   if(a.response_type!=='code'||!a.state||a.code_challenge_method!=='S256'||!/^[A-Za-z0-9_-]{43}$/.test(a.code_challenge||''))fail('invalid_request');
@@ -106,7 +112,7 @@ function auth(issuer,deadline,notify,fixed){
   if(pending.size>=96)fail('temporarily_unavailable',429);
   const id=random();
   pending.set(id,{client,redirect:a.redirect_uri,state:a.state,challenge:a.code_challenge,until:Date.now()+300000});
-  return page(client.client_name,id,!!fixed&&!fixed.volatile,fixed?.automatic);
+  return page(client.client_name,id,!!fixed&&!fixed.volatile,fixed?.automatic,english);
  }
  function consent(raw){
   clean();const data=params(raw),grant=pending.get(data.request);

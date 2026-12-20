@@ -44,7 +44,6 @@ Whisper/ggml-cpu-x64.dll
 Whisper/ggml-large-v3-turbo.bin
 Whisper/ggml.dll
 Whisper/llama.dll
-Whisper/parakeet.dll
 Whisper/vad.bin
 Whisper/whisper-cli.exe
 Whisper/whisper.dll

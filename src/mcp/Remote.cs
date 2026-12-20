@@ -100,9 +100,9 @@ sealed class SharePrefs {
 }
 
 class RemoteWindow:Window {
- const string SetupIntro="SpokenMark ouvrira Cloudflare et publiera un relais vide sur ton compte. Choisis Workers Free. Sans configuration, l’adresse change à chaque partage.";
- const string SetupTitle="Garder la même adresse MCP";
- const string SetupButton="Configurer l’URL fixe";
+ static readonly string SetupIntro=Lang.T("SpokenMark ouvrira Cloudflare et publiera un relais vide sur ton compte. Choisis Workers Free. Sans configuration, l’adresse change à chaque partage.","SpokenMark will open Cloudflare and deploy an empty relay to your account. Choose Workers Free. Without setup, each session uses a different address.");
+ static readonly string SetupTitle=Lang.T("Garder la même adresse MCP","Keep the same MCP address");
+ static readonly string SetupButton=Lang.T("Configurer l’URL fixe","Set up a fixed URL");
  CheckedListBox selection;
  Label codeTitle,status,summary,expiry,hint,pairing,mode,intro,setupTitle,closed;
  ComboBox accounts;
@@ -138,17 +138,17 @@ class RemoteWindow:Window {
  static string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"MCP","Remote");
  public RemoteWindow(Process parent,System.Threading.EventWaitHandle restore=null){
   owner=parent;restoreSignal=restore;
-  Text="SpokenMark   ·   Partage distant";ClientSize=new Size(762,594);MinimizeBox=true;
+  Text=Lang.T("SpokenMark   ·   Partage distant","SpokenMark   ·   Remote sharing");ClientSize=new Size(762,594);MinimizeBox=true;
   Ui.Mark(this,25,13,36);
-  Ui.Text(this,"Partager avec Claude ou ChatGPT",73,10,664,42,18,true);
+  Ui.Text(this,Lang.T("Partager avec Claude ou ChatGPT","Share with Claude or ChatGPT"),73,10,664,42,18,true);
   subtitle=Ui.Text(this,"",25,52,704,26,10);
-  automatic=Ui.Put(this,new Switch{Text="Partage automatique",AutoCheck=false,AccessibleName="Partage automatique"},485,44,253,38);
+  automatic=Ui.Put(this,new Switch{Text=Lang.T("Partage automatique","Automatic sharing"),AutoCheck=false,AccessibleName=Lang.T("Partage automatique","Automatic sharing")},485,44,253,38);
   automatic.Click+=delegate{if(Continuous)UserStop();else EnableAutomatic();};
   var card=Ui.Put(this,new Sheet(),24,92,714,187);
   summary=Ui.Text(card,"",15,10,398,30,11,true);
-  clear=Ui.Action(card,"Tout décocher",419,9,147,34,delegate{if(Continuous){using(var a=new Access())a.ShowDialog(this);LoadMeetings();}else ToggleAll();});
-  refresh=Ui.Action(card,"Actualiser",576,9,120,34,LoadMeetings);
-  selection=Ui.Put(card,new CheckedListBox{CheckOnClick=true,IntegralHeight=false,BorderStyle=BorderStyle.None,AccessibleName="Réunions à partager",Font=Ui.Face(11)},19,53,673,122);
+  clear=Ui.Action(card,Lang.T("Tout décocher","Clear all"),419,9,147,34,delegate{if(Continuous){using(var a=new Access())a.ShowDialog(this);LoadMeetings();}else ToggleAll();});
+  refresh=Ui.Action(card,Lang.T("Actualiser","Refresh"),576,9,120,34,LoadMeetings);
+  selection=Ui.Put(card,new CheckedListBox{CheckOnClick=true,IntegralHeight=false,BorderStyle=BorderStyle.None,AccessibleName=Lang.T("Réunions à partager","Meetings to share"),Font=Ui.Face(11)},19,53,673,122);
   selection.ItemCheck+=delegate(object o,ItemCheckEventArgs e){
    if(!loading&&(node!=null||Continuous)){e.NewValue=e.CurrentValue;return;}
    if(loading)return;
@@ -159,29 +159,29 @@ class RemoteWindow:Window {
   setup=Ui.Put(this,new Sheet(),24,292,714,133);
   setupTitle=Ui.Text(setup,SetupTitle,16,8,675,35,11,true);
   intro=Ui.Text(setup,SetupIntro,16,42,437,80,9.7f);
-  accounts=Ui.Put(setup,new ComboBox{Visible=false,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Compte Cloudflare",Font=Ui.Face(10)},16,57,434,34);
+  accounts=Ui.Put(setup,new ComboBox{Visible=false,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=Lang.T("Compte Cloudflare","Cloudflare account"),Font=Ui.Face(10)},16,57,434,34);
   accounts.SelectedIndexChanged+=delegate{if(installer!=null&&setupStep=="choose"&&!cancelling)configure.Enabled=accounts.SelectedIndex>=0;};
   configure=Ui.Action(setup,SetupButton,474,49,222,44,Setup);
   details=Ui.Put(this,new Sheet(),24,292,714,133);
-  closed=Ui.Text(details,"Adresse fixe enregistrée   ·   Partage arrêté",16,8,675,35,11,true);
-  mode=Ui.Text(details,"Adresse MCP",16,10,137,35,10,true);
-  url=new TextBox{ReadOnly=true,BackColor=Color.White,Font=Ui.Face(9.4f),AccessibleName="Adresse MCP"};
-  Ui.Hint(url,"Vérification en cours…");Ui.Field(details,url,155,10,418,35,Ui.LT);
-  copyUrl=Ui.Action(details,"Copier",583,10,114,35,()=>Copy(url));
-  codeTitle=Ui.Text(details,"Code unique",16,52,137,35,10,true);
-  pin=new TextBox{ReadOnly=true,BackColor=Color.White,UseSystemPasswordChar=true,Font=Ui.Face(),AccessibleName="Code de validation OAuth"};
+  closed=Ui.Text(details,Lang.T("Adresse fixe enregistrée   ·   Partage arrêté","Fixed address saved   ·   Sharing stopped"),16,8,675,35,11,true);
+  mode=Ui.Text(details,Lang.T("Adresse MCP","MCP address"),16,10,137,35,10,true);
+  url=new TextBox{ReadOnly=true,BackColor=Color.White,Font=Ui.Face(9.4f),AccessibleName=Lang.T("Adresse MCP","MCP address")};
+  Ui.Hint(url,Lang.T("Vérification en cours…","Checking…"));Ui.Field(details,url,155,10,418,35,Ui.LT);
+  copyUrl=Ui.Action(details,Lang.T("Copier","Copy"),583,10,114,35,()=>Copy(url));
+  codeTitle=Ui.Text(details,Lang.T("Code unique","One-time code"),16,52,137,35,10,true);
+  pin=new TextBox{ReadOnly=true,BackColor=Color.White,UseSystemPasswordChar=true,Font=Ui.Face(),AccessibleName=Lang.T("Code de validation OAuth","OAuth verification code")};
   Ui.Field(details,pin,155,52,418,35,Ui.LT);
-  copyCode=Ui.Action(details,"Copier",583,52,114,35,()=>Copy(pin));
-  hint=Ui.Text(details,"Choisis OAuth et l’inscription automatique (DCR). Colle le code uniquement sur la page SpokenMark.",16,91,680,33,9.4f);
+  copyCode=Ui.Action(details,Lang.T("Copier","Copy"),583,52,114,35,()=>Copy(pin));
+  hint=Ui.Text(details,Lang.T("Choisis OAuth et l’inscription automatique (DCR). Colle le code uniquement sur la page SpokenMark.","Select OAuth and dynamic client registration (DCR). Paste the code only on the SpokenMark page."),16,91,680,33,9.4f);
   pairing=Ui.Text(details,"",16,51,432,65,10);
-  forget=Ui.Action(details,"Révoquer les accès",474,63,222,40,Forget);
+  forget=Ui.Action(details,Lang.T("Révoquer les accès","Revoke access"),474,63,222,40,Forget);
   privacy=Ui.Text(this,"",25,434,710,52,9.8f);
   status=Ui.Text(this,"",24,489,466,49,10,true);
   expiry=Ui.Text(this,"",24,539,470,34,9.4f);
-  hideShare=Ui.Action(this,"Masquer",410,503,117,50,HideShare);
-  start=Ui.Action(this,"Partager",497,503,241,50,Toggle,true);
+  hideShare=Ui.Action(this,Lang.T("Masquer","Hide"),410,503,117,50,HideShare);
+  start=Ui.Action(this,Lang.T("Partager","Share"),497,503,241,50,Toggle,true);
   try{prefs=SharePrefs.Read();LoadMeetings();}
-  catch{prefs=new SharePrefs();LoadMeetings();status.Text="Profil de partage illisible. Aucune connexion restaurée.";configure.Enabled=start.Enabled=clear.Enabled=refresh.Enabled=selection.Enabled=false;}
+  catch{prefs=new SharePrefs();LoadMeetings();status.Text=Lang.T("Profil de partage illisible. Aucune connexion restaurée.","Cannot read sharing profile. No connection restored.");configure.Enabled=start.Enabled=clear.Enabled=refresh.Enabled=selection.Enabled=false;}
   Shown+=delegate{if(Continuous&&node==null&&retryAt==DateTime.MaxValue)Start();};
   clock.Interval=1000;clock.Tick+=delegate{Tick();};clock.Start();
   FormClosing+=delegate(object sender,FormClosingEventArgs e){
@@ -195,7 +195,7 @@ class RemoteWindow:Window {
     e.Cancel=true;HideShare();return;
    }
    ending=true;
-   Stop("Partage arrêté.");
+   Stop(Lang.T("Partage arrêté.","Sharing stopped."));
   };
   Disposed+=delegate{clock.Dispose();Stop("");ReleaseInstaller();if(owner!=null)owner.Dispose();};
  }
@@ -217,9 +217,9 @@ class RemoteWindow:Window {
   if(shareTray!=null)return;
   shareIcon=LinkIcon();shareMenu=new ContextMenuStrip();
   menuStatus=shareMenu.Items.Add("");menuStatus.Enabled=false;
-  shareMenu.Items.Add("Afficher le partage",null,delegate{RestoreShare();});
+  shareMenu.Items.Add(Lang.T("Afficher le partage","Show sharing"),null,delegate{RestoreShare();});
   shareMenu.Items.Add(new ToolStripSeparator());
-  menuStop=shareMenu.Items.Add("Arrêter le partage",null,delegate{UserStop();});
+  menuStop=shareMenu.Items.Add(Lang.T("Arrêter le partage","Stop sharing"),null,delegate{UserStop();});
   shareTray=new NotifyIcon{Icon=shareIcon,ContextMenuStrip=shareMenu};
   shareTray.MouseClick+=delegate(object s,MouseEventArgs e){if(e.Button==MouseButtons.Left)RestoreShare();};
   shareTray.BalloonTipClicked+=delegate{RestoreShare();};
@@ -231,16 +231,16 @@ class RemoteWindow:Window {
  void RefreshShareTray(){
   if(shareTray==null)return;
   if(Continuous){
-   menuStatus.Text=ready?"Partage automatique   ·   Lecture seule":node!=null?"Connexion en cours…":"Reconnexion automatique…";
-   menuStop.Text="Arrêter le partage";
-   shareTray.Text=ready?"SpokenMark   ·   Partage automatique actif":"SpokenMark   ·   Reconnexion automatique";
+   menuStatus.Text=ready?Lang.T("Partage automatique   ·   Lecture seule","Automatic sharing   ·   Read only"):node!=null?Lang.T("Connexion en cours…","Connecting…"):Lang.T("Reconnexion automatique…","Reconnecting…");
+   menuStop.Text=Lang.T("Arrêter le partage","Stop sharing");
+   shareTray.Text=ready?Lang.T("SpokenMark   ·   Partage automatique actif","SpokenMark   ·   Automatic sharing on"):Lang.T("SpokenMark   ·   Reconnexion automatique","SpokenMark   ·   Reconnecting");
    return;
   }
   var n=selection.CheckedItems.Count;
   var when=end.ToLocalTime().ToString("HH:mm");
-  menuStatus.Text=ready?n+(n==1?" réunion":" réunions")+"   ·   Fin à "+when:"Connexion en cours…";
-  menuStop.Text=ready?"Arrêter le partage":"Annuler le partage";
-  shareTray.Text=ready?"SpokenMark   ·   Partage actif jusqu’à "+when:"SpokenMark   ·   Connexion en cours";
+  menuStatus.Text=ready?n+(n==1?Lang.T(" réunion"," meeting"):Lang.T(" réunions"," meetings"))+Lang.T("   ·   Fin à ","   ·   Ends at ")+when:Lang.T("Connexion en cours…","Connecting…");
+  menuStop.Text=ready?Lang.T("Arrêter le partage","Stop sharing"):Lang.T("Annuler le partage","Cancel sharing");
+  shareTray.Text=ready?Lang.T("SpokenMark   ·   Partage actif jusqu’à ","SpokenMark   ·   Sharing until ")+when:Lang.T("SpokenMark   ·   Connexion en cours","SpokenMark   ·   Connecting");
  }
  void ReleaseShareTray(){
   if(shareTray!=null){shareTray.Visible=false;shareTray.Dispose();shareTray=null;}
@@ -254,8 +254,8 @@ class RemoteWindow:Window {
   if(!notified&&!Continuous){
    notified=true;
 #if !TEST
-   try{shareTray.ShowBalloonTip(4000,"SpokenMark   ·   Partage en arrière-plan",
-    "Fin à "+end.ToLocalTime().ToString("HH:mm")+". Clic droit sur l’icône bleue pour arrêter.",ToolTipIcon.Info);}catch{}
+   try{shareTray.ShowBalloonTip(4000,Lang.T("SpokenMark   ·   Partage en arrière-plan","SpokenMark   ·   Sharing in background"),
+    Lang.T("Fin à ","Ends at ")+end.ToLocalTime().ToString("HH:mm")+Lang.T(". Clic droit sur l’icône bleue pour arrêter.",". Right-click the tray icon to stop."),ToolTipIcon.Info);}catch{}
 #endif
   }
  }
@@ -285,9 +285,15 @@ class RemoteWindow:Window {
  }
  void EnableAutomatic(){
   if(!prefs.Fixed||installer!=null||node!=null||Continuous||ending)return;
-  if(selection.CheckedItems.Count!=choices.Count&&!Ui.Confirm(this,"Partager toutes les transcriptions ?","Les cases décochées ici seront incluses. Seules les exclusions enregistrées dans Accès MCP resteront privées.","Activer"))return;
+#if TEST
+  if(!testing)
+#endif
+  if(!Ui.Confirm(this,Lang.T("Partager aussi les futures réunions ?","Share future meetings too?"),
+    (String.IsNullOrEmpty(prefs.labels)?"":prefs.labels+"\n\n")+
+    Lang.T("Les services autorisés pourront lire toutes tes transcriptions terminées, actuelles et futures, même les réunions décochées ici. Seules les exclusions MCP resteront privées. Le partage reprendra au démarrage.",
+           "Authorized services will be able to read all completed transcripts, including future meetings and unchecked items. Only MCP exclusions stay private. Sharing will resume at startup."),Lang.T("Activer","Enable")))return;
   prefs.autoAll=true;
-  try{prefs.Save();}catch{prefs.autoAll=false;status.Text="Activation impossible. Vérifie ton profil Windows.";return;}
+  try{prefs.Save();}catch{prefs.autoAll=false;status.Text=Lang.T("Activation impossible. Vérifie ton profil Windows.","Could not enable sharing. Check your Windows profile.");return;}
   uncheckedHere.Clear();LoadMeetings();Start();
  }
  void UserStop(){
@@ -296,8 +302,8 @@ class RemoteWindow:Window {
    try{prefs.Save();}
    catch{
     retryAt=DateTime.MaxValue;background=false;
-    Stop("Arrêt local uniquement. Réessaie de désactiver la reprise.");
-    Ui.Alert(this,"La connexion est coupée, mais la préférence n’a pas pu être enregistrée. Le partage peut reprendre au prochain démarrage. Vérifie les droits du profil Windows.","Arrêt automatique non enregistré");
+    Stop(Lang.T("Arrêt local uniquement. Réessaie de désactiver la reprise.","Stopped locally. Try disabling automatic restart again."));
+    Ui.Alert(this,Lang.T("La connexion est coupée, mais la préférence n’a pas pu être enregistrée. Le partage peut reprendre au prochain démarrage. Vérifie les droits du profil Windows.","The connection is closed but the setting could not be saved. Sharing might restart next time. Check your Windows profile permissions."),Lang.T("Arrêt automatique non enregistré","Could not save stop preference"));
     EndShare();
     return;
    }
@@ -310,8 +316,8 @@ class RemoteWindow:Window {
  }
  void Copy(TextBox box){
   if(box.Text.Length==0||!ready||node==null||node.HasExited||DateTime.UtcNow>=end)return;
-  try{Clipboard.SetText(box.Text);status.Text=box==url?"URL copiée. Laisse le partage actif pendant la connexion.":"Code copié. Utilise-le uniquement sur l’adresse ci-dessus.";}
-  catch{status.Text="Presse-papiers occupé. Réessaie.";}
+  try{Clipboard.SetText(box.Text);status.Text=box==url?Lang.T("URL copiée. Laisse le partage actif pendant la connexion.","URL copied. Leave sharing on while connecting."):Lang.T("Code copié. Utilise-le uniquement sur l’adresse ci-dessus.","Code copied. Use it only at the address above.");}
+  catch{status.Text=Lang.T("Presse-papiers occupé. Réessaie.","Clipboard busy. Try again.");}
  }
  string[] Selected(){return selection.CheckedIndices.Cast<int>().Select(i=>choices[i].id).ToArray();}
  void ToggleAll(){
@@ -334,10 +340,10 @@ class RemoteWindow:Window {
    choices=Meeting.List().Where(Meeting.CanShare).ToList();
    int first=selection.IsHandleCreated?selection.TopIndex:0;
    selection.Items.Clear();
-   foreach(var m in choices)selection.Items.Add(m.app+"     ·     "+m.date.ToString("dddd dd MMMM yyyy     ·     HH:mm:ss",System.Globalization.CultureInfo.GetCultureInfo("fr-FR")),!uncheckedHere.Contains(m.id));
+   foreach(var m in choices)selection.Items.Add(m.app+"     ·     "+m.date.ToString("dddd dd MMMM yyyy     ·     HH:mm:ss",System.Globalization.CultureInfo.GetCultureInfo(Lang.T("fr-FR","en-US"))),!uncheckedHere.Contains(m.id));
    if(first>=0&&first<choices.Count)selection.TopIndex=first;
-   if(!Continuous)status.Text=choices.Count==0?"Aucune transcription terminée et accessible.":"Vérifie la sélection avant de la partager.";
-  }catch{selection.Items.Clear();choices.Clear();status.Text="Impossible de charger les réunions.";}
+   if(!Continuous)status.Text=choices.Count==0?Lang.T("Aucune transcription terminée et accessible.","No accessible completed transcripts."):Lang.T("Vérifie la sélection avant de la partager.","Check your selection before sharing.");
+  }catch{selection.Items.Clear();choices.Clear();status.Text=Lang.T("Impossible de charger les réunions.","Cannot load meetings.");}
   finally{selection.EndUpdate();loading=false;UpdateSelection();}
  }
  void UpdateSelection(){
@@ -347,21 +353,21 @@ class RemoteWindow:Window {
   automatic.Visible=prefs.Fixed;
   automatic.Checked=Continuous;automatic.Enabled=prefs.Fixed&&(editing||Continuous);
   subtitle.Width=automatic.Left-subtitle.Left-4;
-  subtitle.Text=Continuous?"Lecture seule   ·   Toutes les transcriptions terminées":"Lecture seule   ·   Session manuelle d’une heure";
-  privacy.Text=Continuous?"Les services autorisés peuvent lire les transcriptions actuelles et futures via Cloudflare, sauf exclusions MCP. Arrêter le partage désactive la reprise automatique.":prefs.Fixed?"Le mode automatique inclut les transcriptions actuelles et futures, sauf exclusions MCP. Les textes consultés quittent le PC. Audio et notes restent privés.":"Les services autorisés pourront lire les textes cochés via Cloudflare. Audio et notes restent sur ce PC. La croix masque la fenêtre et laisse le partage actif.";
+  subtitle.Text=Continuous?Lang.T("Lecture seule   ·   Toutes les transcriptions terminées","Read only   ·   All completed transcripts"):Lang.T("Lecture seule   ·   Session manuelle d’une heure","Read only   ·   Manual one-hour session");
+  privacy.Text=Continuous?Lang.T("Les services autorisés peuvent lire les transcriptions actuelles et futures via Cloudflare, sauf exclusions MCP. Arrêter le partage désactive la reprise automatique.","Authorized services can read current and future transcripts through Cloudflare, except MCP exclusions. Stop sharing also disables automatic restart."):prefs.Fixed?Lang.T("Le mode automatique inclut les transcriptions actuelles et futures, sauf exclusions MCP. Les textes consultés quittent le PC. Audio et notes restent privés.","Automatic mode includes current and future transcripts except MCP exclusions. Requested text leaves this PC. Audio and notes stay private."):Lang.T("Les services autorisés pourront lire les textes cochés via Cloudflare. Audio et notes restent sur ce PC. La croix masque la fenêtre et laisse le partage actif.","Authorized services can read checked transcripts through Cloudflare. Audio and notes stay local. Closing this window keeps sharing active.");
   hideShare.Visible=active;
   double scale=ClientSize.Width/762.0;
   start.SetBounds((int)Math.Round((active?538:497)*scale),hideShare.Top,(int)Math.Round((active?200:241)*scale),hideShare.Height);
   status.Width=(int)Math.Round((active?376:466)*scale);expiry.Width=(int)Math.Round((active?380:470)*scale);
-  summary.Text=Continuous?n+(n==1?" transcription accessible":" transcriptions accessibles"):n==0?"Choisir les réunions":n+(n>1?" réunions sélectionnées":" réunion sélectionnée");
+  summary.Text=Continuous?n+(n==1?Lang.T(" transcription accessible"," accessible transcript"):Lang.T(" transcriptions accessibles"," accessible transcripts")):n==0?Lang.T("Choisir les réunions","Choose meetings"):n+(n>1?Lang.T(" réunions sélectionnées"," meetings selected"):Lang.T(" réunion sélectionnée"," meeting selected"));
   start.Enabled=active||editing&&n>0&&n<=256;
   selection.Enabled=editing;refresh.Enabled=editing||Continuous;
   if(installer==null)configure.Enabled=editing;
   clear.Enabled=Continuous||editing&&choices.Count>0;
-  clear.Text=Continuous?"Accès MCP":n==0?"Tout cocher":"Tout décocher";
+  clear.Text=Continuous?Lang.T("Accès MCP","MCP access"):n==0?Lang.T("Tout cocher","Select all"):Lang.T("Tout décocher","Clear all");
   setup.Visible=!prefs.Fixed&&!active;details.Visible=prefs.Fixed||active;
   copyCode.Enabled=ready&&pin.Text!="";
-  mode.Text=prefs.Fixed?"URL fixe":"URL temporaire";
+  mode.Text=prefs.Fixed?Lang.T("URL fixe","Fixed URL"):Lang.T("URL temporaire","Temporary URL");
   closed.Visible=prefs.Fixed&&!active;
   mode.Visible=url.Parent.Visible=copyUrl.Visible=active;
   if(!ready)url.Clear();
@@ -370,31 +376,31 @@ class RemoteWindow:Window {
   hint.Visible=codeTitle.Visible=pin.Parent.Visible=copyCode.Visible=active;
   pairing.Visible=!active&&prefs.Fixed;
   pairing.Width=prefs.labels==""?673:432;
-  pairing.Text=prefs.labels==""?"Clique sur Partager pour activer OAuth et afficher l’URL à copier dans ChatGPT ou Claude. La session peut rester en arrière-plan.":"Clique sur Partager pour activer OAuth. Accès autorisé pour "+prefs.labels+".";
+  pairing.Text=prefs.labels==""?Lang.T("Clique sur Partager pour activer OAuth et afficher l’URL à copier dans ChatGPT ou Claude. La session peut rester en arrière-plan.","Click Share to enable OAuth and reveal the URL for ChatGPT or Claude. Sharing can run in the background."):Lang.T("Clique sur Partager pour activer OAuth. Accès autorisé pour ","Click Share to enable OAuth. Access will cover ")+prefs.labels+".";
   forget.Visible=!active&&prefs.Fixed&&prefs.labels!="";
   forget.Enabled=editing&&prefs.saved!="";
-  start.Text=active?(ready||Continuous?"Arrêter le partage":"Annuler"):n==0?"Partager":"Partager "+n+(n>1?" réunions":" réunion");
+  start.Text=active?(ready||Continuous?Lang.T("Arrêter le partage","Stop sharing"):Lang.T("Annuler","Cancel")):n==0?Lang.T("Partager","Share"):Lang.T("Partager ","Share ")+n+(n>1?Lang.T(" réunions"," meetings"):Lang.T(" réunion"," meeting"));
   start.BackColor=active?Ui.Red:Ui.Teal;
   if(installer!=null){
-   start.Text=cancelling?"Annulation…":"Annuler la configuration";
+   start.Text=cancelling?Lang.T("Annulation…","Cancelling…"):Lang.T("Annuler la configuration","Cancel setup");
    start.Enabled=!cancelling&&setupStep!="cleanup"&&setupStep!="end";
    start.BackColor=Color.White;start.ForeColor=Ui.Ink;
   }else start.ForeColor=Color.White;
   if(!active){
-   expiry.Text=installer!=null?"Aucun partage pendant la configuration.":prefs.Fixed?"Adresse fixe   ·   Accès fermé":"Adresse temporaire   ·   Accès fermé";
-   if(n>256)status.Text="Sélectionne 256 réunions au maximum.";
-   else if(status.Text=="Sélectionne 256 réunions au maximum.")status.Text="Vérifie la sélection avant de la partager.";
+   expiry.Text=installer!=null?Lang.T("Aucun partage pendant la configuration.","Sharing is off during setup."):prefs.Fixed?Lang.T("Adresse fixe   ·   Accès fermé","Fixed address   ·   Access closed"):Lang.T("Adresse temporaire   ·   Accès fermé","Temporary address   ·   Access closed");
+   if(n>256)status.Text=Lang.T("Sélectionne 256 réunions au maximum.","Select up to 256 meetings.");
+   else if(status.Text==Lang.T("Sélectionne 256 réunions au maximum.","Select up to 256 meetings."))status.Text=Lang.T("Vérifie la sélection avant de la partager.","Check your selection before sharing.");
   }
  }
  void Forget(){
   if(node!=null||installer!=null)return;
-  if(!Ui.Confirm(this,"Déconnecter Claude et ChatGPT ?","L’adresse fixe et ta sélection seront conservées. Un nouveau code sera nécessaire pour autoriser à nouveau ces services.","Déconnecter"))return;
+  if(!Ui.Confirm(this,Lang.T("Déconnecter Claude et ChatGPT ?","Disconnect Claude and ChatGPT?"),Lang.T("L’adresse fixe et ta sélection seront conservées. Un nouveau code sera nécessaire pour autoriser à nouveau ces services.","Your fixed address and selection will be kept. These services will need a new code to reconnect."),Lang.T("Déconnecter","Disconnect")))return;
   Revoke();
  }
  void Revoke(){
   var saved=prefs.saved;var labels=prefs.labels;
-  try{prefs.saved=prefs.labels="";prefs.Save();status.Text="Accès révoqués. Un nouveau code sera nécessaire.";}
-  catch{prefs.saved=saved;prefs.labels=labels;status.Text="Échec de la révocation. Ne relance pas le partage.";}
+  try{prefs.saved=prefs.labels="";prefs.Save();status.Text=Lang.T("Accès révoqués. Un nouveau code sera nécessaire.","Access revoked. A new code will be required.");}
+  catch{prefs.saved=saved;prefs.labels=labels;status.Text=Lang.T("Échec de la révocation. Ne relance pas le partage.","Could not revoke access. Keep sharing off.");}
   UpdateSelection();
  }
  static ProcessStartInfo Node(string args){
@@ -444,7 +450,7 @@ class RemoteWindow:Window {
    child.StandardInput.WriteLine("start");child.StandardInput.Flush();
   }catch{
    ReleaseInstaller();ResetSetup();UpdateSelection();
-   status.Text="Configuration impossible. Vérifie le dossier MCP\\Remote.";
+   status.Text=Lang.T("Configuration impossible. Vérifie le dossier MCP\\Remote.","Setup failed. Check the MCP\\Remote folder.");
   }
  }
  bool setupOutputEnded;
@@ -456,45 +462,45 @@ class RemoteWindow:Window {
   setupStep=kind;
   providerUrl="";
   accounts.Visible=false;intro.Visible=true;
-  configure.Enabled=false;configure.Text="En cours…";
-  status.Text="Configuration de l’adresse fixe";
+  configure.Enabled=false;configure.Text=Lang.T("En cours…","In progress…");
+  status.Text=Lang.T("Configuration de l’adresse fixe","Fixed address setup");
   switch(kind){
    case "prepare":
-    setupTitle.Text="1 sur 3   ·   Préparation";
-    intro.Text="Installation temporaire de l’outil Cloudflare. La première préparation peut prendre quelques minutes.";
+    setupTitle.Text=Lang.T("1 sur 3   ·   Préparation","1 of 3   ·   Getting ready");
+    intro.Text=Lang.T("Installation temporaire de l’outil Cloudflare. La première préparation peut prendre quelques minutes.","Installing the temporary Cloudflare tool. First setup can take several minutes.");
     break;
    case "login":
-    setupTitle.Text="2 sur 3   ·   Connexion à Cloudflare";
-    intro.Text="Ouverture de la page de connexion dans ton navigateur…";break;
+    setupTitle.Text=Lang.T("2 sur 3   ·   Connexion à Cloudflare","2 of 3   ·   Sign in to Cloudflare");
+    intro.Text=Lang.T("Ouverture de la page de connexion dans ton navigateur…","Opening sign-in in your browser…");break;
    case "browser":
-    setupTitle.Text="2 sur 3   ·   Connexion à Cloudflare";
-    intro.Text="Autorise Wrangler dans ton navigateur. SpokenMark reprendra automatiquement après ta connexion.";
+    setupTitle.Text=Lang.T("2 sur 3   ·   Connexion à Cloudflare","2 of 3   ·   Sign in to Cloudflare");
+    intro.Text=Lang.T("Autorise Wrangler dans ton navigateur. SpokenMark reprendra automatiquement après ta connexion.","Authorize Wrangler in your browser. SpokenMark will continue automatically.");
     providerUrl=e.Str("url");
     if(!Regex.IsMatch(providerUrl,@"\Ahttps://dash\.cloudflare\.com/oauth2/auth\?[A-Za-z0-9._~%+=&-]+\z")||providerUrl.Length>4096)throw new IOException();
-    configure.Text="Rouvrir Cloudflare";configure.Enabled=true;OpenProvider();break;
+    configure.Text=Lang.T("Rouvrir Cloudflare","Reopen Cloudflare");configure.Enabled=true;OpenProvider();break;
    case "accounts":
-    setupTitle.Text="2 sur 3   ·   Connexion à Cloudflare";
-    intro.Text="Recherche des comptes Cloudflare disponibles…";break;
+    setupTitle.Text=Lang.T("2 sur 3   ·   Connexion à Cloudflare","2 of 3   ·   Sign in to Cloudflare");
+    intro.Text=Lang.T("Recherche des comptes Cloudflare disponibles…","Looking for available Cloudflare accounts…");break;
    case "choose":
-    setupTitle.Text="2 sur 3   ·   Choisis ton compte Workers Free";
+    setupTitle.Text=Lang.T("2 sur 3   ·   Choisis ton compte Workers Free","2 of 3   ·   Choose a Workers Free account");
     intro.Visible=false;accounts.Items.Clear();
     var items=e["items"] as object[];
     if(items==null||items.Length<2)throw new IOException();
     foreach(var item in items)accounts.Items.Add((string)item);
     accounts.SelectedIndex=-1;accounts.Visible=accounts.Enabled=true;
-    configure.Text="Utiliser ce compte";accounts.Focus();break;
+    configure.Text=Lang.T("Utiliser ce compte","Use this account");accounts.Focus();break;
    case "domain":
-    setupTitle.Text="3 sur 3   ·   Réserve ton sous-domaine gratuit";
-    intro.Text="Choisis un nom disponible sur la page Cloudflare. Une fois le nom réservé, clique sur Continuer.";
+    setupTitle.Text=Lang.T("3 sur 3   ·   Réserve ton sous-domaine gratuit","3 of 3   ·   Reserve a free subdomain");
+    intro.Text=Lang.T("Choisis un nom disponible sur la page Cloudflare. Une fois le nom réservé, clique sur Continuer.","Choose an available name in Cloudflare. After reserving it, click Continue.");
     providerUrl=e.Str("url");
     if(!Regex.IsMatch(providerUrl,@"\Ahttps://dash\.cloudflare\.com/[a-fA-F0-9]{32}/workers/onboarding\z"))throw new IOException();
-    configure.Text="Continuer";configure.Enabled=true;OpenProvider();break;
+    configure.Text=Lang.T("Continuer","Continue");configure.Enabled=true;OpenProvider();break;
    case "deploy":
-    setupTitle.Text="3 sur 3   ·   Création de l’adresse";
-    intro.Text="Cloudflare prépare ton relais. Les réunions restent sur ce PC.";break;
+    setupTitle.Text=Lang.T("3 sur 3   ·   Création de l’adresse","3 of 3   ·   Creating your address");
+    intro.Text=Lang.T("Cloudflare prépare ton relais. Les réunions restent sur ce PC.","Cloudflare is preparing your relay. Meetings stay on this PC.");break;
    case "cleanup":
-    setupTitle.Text="Fin de la configuration";
-    intro.Text="Déconnexion de Wrangler et suppression des fichiers temporaires…";break;
+    setupTitle.Text=Lang.T("Fin de la configuration","Finishing setup");
+    intro.Text=Lang.T("Déconnexion de Wrangler et suppression des fichiers temporaires…","Signing out of Wrangler and removing temporary files…");break;
    default:throw new IOException();
   }
   UpdateSelection();
@@ -504,14 +510,14 @@ class RemoteWindow:Window {
   if(testing){testPages++;return;}
 #endif
   try{using(var browser=Process.Start(new ProcessStartInfo(providerUrl){UseShellExecute=true})){}}
-  catch{status.Text="Ouverture impossible. Vérifie ton navigateur par défaut.";}
+  catch{status.Text=Lang.T("Ouverture impossible. Vérifie ton navigateur par défaut.","Could not open your default browser.");}
  }
  void CancelSetup(){
   if(installer==null||cancelling)return;
   cancelling=true;cancelUntil=DateTime.UtcNow.AddSeconds(35);
   accounts.Visible=configure.Enabled=false;
-  intro.Visible=true;intro.Text="Fermeture de la connexion et nettoyage des fichiers temporaires…";
-  setupTitle.Text="Fermeture de l’assistant";status.Text="Aucune réunion partagée.";
+  intro.Visible=true;intro.Text=Lang.T("Fermeture de la connexion et nettoyage des fichiers temporaires…","Closing connection and cleaning up temporary files…");
+  setupTitle.Text=Lang.T("Fermeture de l’assistant","Closing setup");status.Text=Lang.T("Aucune réunion partagée.","No meetings shared.");
   UpdateSelection();
   try{installer.StandardInput.WriteLine("cancel");installer.StandardInput.Flush();}catch{}
  }
@@ -531,24 +537,24 @@ class RemoteWindow:Window {
   bool interrupted=!installer.HasExited;
   ReleaseInstaller();ResetSetup();
   try{
-   if(prefs.Import())status.Text="Adresse enregistrée. Lance ton premier partage.";
-   else if(cancelling||setupResult=="cancel")status.Text="Configuration annulée. Aucune réunion partagée.";
+   if(prefs.Import())status.Text=Lang.T("Adresse enregistrée. Lance ton premier partage.","Address saved. Start sharing when ready.");
+   else if(cancelling||setupResult=="cancel")status.Text=Lang.T("Configuration annulée. Aucune réunion partagée.","Setup cancelled. No meetings shared.");
    else{
-    setupTitle.Text="Configuration à reprendre";
-    configure.Text="Réessayer";
-    status.Text="L’adresse fixe n’est pas encore activée.";
+    setupTitle.Text=Lang.T("Configuration à reprendre","Setup incomplete");
+    configure.Text=Lang.T("Réessayer","Retry");
+    status.Text=Lang.T("L’adresse fixe n’est pas encore activée.","The fixed address is not active yet.");
     switch(setupResult){
-     case "npm":intro.Text="Installe Node.js avec npm dans son emplacement Windows standard, puis réessaie.";break;
-     case "prepare":intro.Text="Téléchargement de Wrangler impossible. Vérifie la connexion Internet et l’espace disponible.";break;
-     case "login":intro.Text="Cloudflare n’a pas confirmé la connexion. Réessaie et autorise Wrangler dans le navigateur.";break;
-     case "accounts":intro.Text="Aucun compte disponible. Vérifie tes droits Cloudflare et ton accès à Workers.";break;
-     case "deploy":intro.Text="Publication impossible. Vérifie les droits Workers et l’activation du sous-domaine workers.dev dans Cloudflare.";break;
-     case "address":intro.Text="Adresse non reconnue. Vérifie le sous-domaine workers.dev du compte.";break;
-     default:intro.Text="Vérifie le dossier MCP\\Remote et les droits de ton profil Windows, puis réessaie.";break;
+     case "npm":intro.Text=Lang.T("Installe Node.js avec npm dans son emplacement Windows standard, puis réessaie.","Install Node.js with npm in the default Windows location, then retry.");break;
+     case "prepare":intro.Text=Lang.T("Téléchargement de Wrangler impossible. Vérifie la connexion Internet et l’espace disponible.","Cannot download Wrangler. Check your connection and free space.");break;
+     case "login":intro.Text=Lang.T("Cloudflare n’a pas confirmé la connexion. Réessaie et autorise Wrangler dans le navigateur.","Cloudflare did not confirm sign-in. Retry and authorize Wrangler in your browser.");break;
+     case "accounts":intro.Text=Lang.T("Aucun compte disponible. Vérifie tes droits Cloudflare et ton accès à Workers.","No available account. Check your Cloudflare permissions and Workers access.");break;
+     case "deploy":intro.Text=Lang.T("Publication impossible. Vérifie les droits Workers et l’activation du sous-domaine workers.dev dans Cloudflare.","Deployment failed. Check Workers permissions and enable the workers.dev subdomain.");break;
+     case "address":intro.Text=Lang.T("Adresse non reconnue. Vérifie le sous-domaine workers.dev du compte.","Address not recognized. Check your workers.dev subdomain.");break;
+     default:intro.Text=Lang.T("Vérifie le dossier MCP\\Remote et les droits de ton profil Windows, puis réessaie.","Check the MCP\\Remote folder and Windows profile permissions and try again.");break;
     }
    }
-  }catch{status.Text="Adresse non reconnue. Relance la configuration.";}
-  if(interrupted||cleanupWarning)status.Text="Vérifie la déconnexion de Wrangler dans Cloudflare.";
+  }catch{status.Text=Lang.T("Adresse non reconnue. Relance la configuration.","Address not recognized. Restart setup.");}
+  if(interrupted||cleanupWarning)status.Text=Lang.T("Vérifie la déconnexion de Wrangler dans Cloudflare.","Check that Wrangler is signed out in Cloudflare.");
   UpdateSelection();
   if(closeAfterSetup)Close();
  }
@@ -560,7 +566,7 @@ class RemoteWindow:Window {
   retryAt=DateTime.MaxValue;launched=DateTime.UtcNow;
   try{
    var ids=Continuous?null:Selected();
-   if(ids!=null&&ids.Any(id=>!Meeting.CanShare(Meeting.Get(id)))){LoadMeetings();status.Text="Une réunion a changé. Vérifie la liste.";return;}
+   if(ids!=null&&ids.Any(id=>!Meeting.CanShare(Meeting.Get(id)))){LoadMeetings();status.Text=Lang.T("Une réunion a changé. Vérifie la liste.","A meeting changed. Review the list.");return;}
    discoveryFailed=false;
    var psi=Node("gateway.cjs");
    psi.CreateNoWindow=psi.RedirectStandardInput=psi.RedirectStandardOutput=psi.RedirectStandardError=true;
@@ -575,19 +581,19 @@ class RemoteWindow:Window {
    };
    child.BeginOutputReadLine();child.BeginErrorReadLine();
    var config=prefs.Fixed?new{origin=prefs.origin,key=prefs.key,saved=prefs.saved}:null;
-   child.StandardInput.WriteLine(Json.Write(new{meetings=ids,@fixed=config,automatic=Continuous}));child.StandardInput.Flush();
+   child.StandardInput.WriteLine(Json.Write(new{meetings=ids,@fixed=config,automatic=Continuous,english=Lang.English}));child.StandardInput.Flush();
    end=Continuous?DateTime.MaxValue:DateTime.UtcNow.AddHours(1);
    ShowShareTray();RefreshShareTray();
-   status.Text=prefs.Fixed?"Connexion à ton adresse fixe…":"Ouverture du tunnel HTTPS…";expiry.Text="En attente de Cloudflare";
+   status.Text=prefs.Fixed?Lang.T("Connexion à ton adresse fixe…","Connecting to your fixed address…"):Lang.T("Ouverture du tunnel HTTPS…","Opening the HTTPS tunnel…");expiry.Text=Lang.T("En attente de Cloudflare","Waiting for Cloudflare");
    UpdateSelection();
-  }catch{Stop("Démarrage impossible. Vérifie le dossier MCP\\Remote.");}
+  }catch{Stop(Lang.T("Démarrage impossible. Vérifie le dossier MCP\\Remote.","Unable to start. Check the MCP\\Remote folder."));}
  }
  void Receive(string line){
   try{
    var data=Json.Parse(line);
    switch(data.Str("kind")){
     case "checking":
-     status.Text="Vérification des paramètres OAuth…";expiry.Text="Attends la validation avant de connecter ChatGPT.";break;
+     status.Text=Lang.T("Vérification des paramètres OAuth…","Checking OAuth settings…");expiry.Text=Lang.T("Attends la validation avant de connecter ChatGPT.","Wait for verification before connecting ChatGPT.");break;
     case "offline":
      discoveryFailed=true;break;
     case "ready":
@@ -596,19 +602,25 @@ class RemoteWindow:Window {
      if(Continuous!=Object.Equals(data.ContainsKey("automatic")?data["automatic"]:null,true))throw new IOException();
      ready=true;retrySeconds=5;url.Text=address;url.SelectionStart=0;
      RefreshShareTray();UpdateSelection();
-     if(Continuous)expiry.Text="En continu   ·   Reprise au démarrage";
-     status.Text=prefs.labels==""?"Partage actif   ·   OAuth vérifié":"Partage actif   ·   OAuth vérifié   ·   "+prefs.labels;break;
+     if(Continuous)expiry.Text=Lang.T("En continu   ·   Reprise au démarrage","Continuous   ·   Resumes at startup");
+     status.Text=prefs.labels==""?Lang.T("Partage actif   ·   OAuth vérifié","Sharing on   ·   OAuth verified"):Lang.T("Partage actif   ·   OAuth vérifié   ·   ","Sharing on   ·   OAuth verified   ·   ")+prefs.labels;break;
     case "pin":
      pin.Text=data.Str("pin");copyCode.Enabled=ready&&pin.Text!="";break;
     case "save":
      if(!prefs.Fixed)throw new IOException();
      prefs.saved=data.Str("state");prefs.labels=data.Str("labels");
-     prefs.Save();break;
+     prefs.Save();
+     string receipt=data.Str("receipt");
+     if(receipt!=""){
+      if(!Regex.IsMatch(receipt,@"\A[0-9]{1,12}\z"))throw new IOException();
+      node.StandardInput.WriteLine(Json.Write(new{stored=receipt}));node.StandardInput.Flush();
+     }
+     break;
     case "connected":
      string label=data.Str("label");if(label!="Claude"&&label!="ChatGPT")return;
-     status.Text=(prefs.Fixed?prefs.labels:label)+"   ·   Lecture autorisée";break;
+     status.Text=(prefs.Fixed?prefs.labels:label)+Lang.T("   ·   Lecture autorisée","   ·   Read access");break;
    }
-  }catch{Stop("Réponse invalide ou enregistrement du profil impossible.");}
+  }catch{Stop(Lang.T("Réponse invalide ou enregistrement du profil impossible.","Invalid response or unable to save profile."));}
  }
  void Tick(){
   if(owner!=null&&owner.HasExited&&!closeAfterSetup){EndShare();return;}
@@ -619,15 +631,15 @@ class RemoteWindow:Window {
    if(Visible&&DateTime.UtcNow>=nextList)LoadMeetings();
    if(node==null){
     if(DateTime.UtcNow>=retryAt)Start();
-    else if(Visible&&retryAt!=DateTime.MaxValue)expiry.Text="Nouvel essai dans "+Math.Max(1,(int)Math.Ceiling((retryAt-DateTime.UtcNow).TotalSeconds))+" s";
+    else if(Visible&&retryAt!=DateTime.MaxValue)expiry.Text=Lang.T("Nouvel essai dans ","Retrying in ")+Math.Max(1,(int)Math.Ceiling((retryAt-DateTime.UtcNow).TotalSeconds))+" s";
     return;
    }
-   if(!ready&&DateTime.UtcNow>=launched.AddMinutes(3)){Stop("Connexion trop longue.");return;}
+   if(!ready&&DateTime.UtcNow>=launched.AddMinutes(3)){Stop(Lang.T("Connexion trop longue.","Connection timed out."));return;}
   }
   if(node==null)return;
   if(!Continuous&&DateTime.UtcNow>=end){EndShare();return;}
-  if(node.HasExited){Stop(discoveryFailed?"Paramètres OAuth indisponibles. Relance le partage.":"Connexion interrompue. Vérifie le réseau et relance.");return;}
-  if(ready&&Visible&&!Continuous)expiry.Text="Fin à "+end.ToLocalTime().ToString("HH:mm")+"   ·   Actif même en arrière-plan.";
+  if(node.HasExited){Stop(discoveryFailed?Lang.T("Paramètres OAuth indisponibles. Relance le partage.","OAuth settings unavailable. Restart sharing."):Lang.T("Connexion interrompue. Vérifie le réseau et relance.","Connection interrupted. Check your network and restart."));return;}
+  if(ready&&Visible&&!Continuous)expiry.Text=Lang.T("Fin à ","Ends at ")+end.ToLocalTime().ToString("HH:mm")+Lang.T("   ·   Actif même en arrière-plan.","   ·   Also active in the background.");
  }
  void Stop(string message){
   var old=node;node=null;ready=false;
@@ -637,8 +649,8 @@ class RemoteWindow:Window {
   }
   if(Continuous&&!ending&&!IsDisposed&&!Disposing){
    retryAt=DateTime.UtcNow.AddSeconds(retrySeconds);retrySeconds=Math.Min(120,retrySeconds*2);
-   pin.Clear();status.Text="Connexion interrompue   ·   Reprise automatique";
-   expiry.Text="Nouvel essai à "+retryAt.ToLocalTime().ToString("HH:mm:ss");
+   pin.Clear();status.Text=Lang.T("Connexion interrompue   ·   Reprise automatique","Connection interrupted   ·   Retrying automatically");
+   expiry.Text=Lang.T("Nouvel essai à ","Retrying at ")+retryAt.ToLocalTime().ToString("HH:mm:ss");
    ShowShareTray();RefreshShareTray();UpdateSelection();return;
   }
   ReleaseShareTray();notified=false;
@@ -670,7 +682,7 @@ class RemoteWindow:Window {
  async System.Threading.Tasks.Task TestBackground(){
   int original=node.Id;
   var ids=Selected();var until=end;string address=url.Text,code=pin.Text;
-  if(shareTray==null||!hideShare.Visible||menuStop.Text!="Arrêter le partage")throw new Exception("Tray missing");
+  if(shareTray==null||!hideShare.Visible||menuStop.Text!=Lang.T("Arrêter le partage","Stop sharing"))throw new Exception("Tray missing");
   Close();
   await System.Threading.Tasks.Task.Delay(250);
   if(IsDisposed||Visible||!background||!ready||node.Id!=original||node.HasExited)throw new Exception("Close interrupted sharing");
@@ -714,7 +726,7 @@ class RemoteWindow:Window {
    if(a.Continuous||a.ArmBackground())throw new Exception("Unexpected automatic default");
    a.testing=true;a.StartPosition=FormStartPosition.Manual;a.Location=new Point(-4000,-4000);a.Show();
    a.EnableAutomatic();await a.WaitForAuto();
-   if(!SharePrefs.Read().Automatic||a.selection.Enabled||a.clear.Text!="Accès MCP")throw new Exception("Auto policy");
+   if(!SharePrefs.Read().Automatic||a.selection.Enabled||a.clear.Text!=Lang.T("Accès MCP","MCP access"))throw new Exception("Auto policy");
    using(var b=new Bitmap(a.Width,a.Height)){a.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));b.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"continuous.png"));}
    int original=a.node.Id;a.Close();
    a.launched=DateTime.UtcNow.AddHours(-2);a.Tick();
@@ -751,7 +763,7 @@ class RemoteWindow:Window {
    await TestNativeClose(true);await TestNativeClose(false);
    using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(path,"share.png"));}
    clear.PerformClick();refresh.PerformClick();
-   if(selection.CheckedItems.Count!=0||start.Enabled||clear.Text!="Tout cocher")throw new Exception("Clear selection");
+   if(selection.CheckedItems.Count!=0||start.Enabled||clear.Text!=Lang.T("Tout cocher","Select all"))throw new Exception("Clear selection");
    clear.PerformClick();
    if(selection.CheckedItems.Count!=2||!start.Enabled)throw new Exception("Check all");
    testing=!online;selection.SetItemChecked(1,false);refresh.PerformClick();

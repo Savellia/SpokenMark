@@ -74,3 +74,19 @@ Ne pas déplacer les fichiers de travail pendant la capture ou la transcription.
 Extrais tout le dossier dans un emplacement durable et lance **SpokenMark-Install.exe**. Il crée les raccourcis du menu Démarrer et du démarrage Windows pour ton compte. Pour un lancement ponctuel, ouvre **SpokenMark.exe**. Garde les exécutables et les sous-dossiers ensemble.
 
 Le profil se trouve sous %LOCALAPPDATA% dans le dossier SpokenMark. Lors d’une migration, le dossier EchoLocal existant reste utilisé en l’absence de nouveau profil. Ne crée pas de deuxième profil. Quitte l’application via l’icône près de l’horloge avant de remplacer les binaires. Les mises à jour de la version portable sont manuelles.
+
+## Langue et mises à jour
+
+Dans **Réglages → Langue et mises à jour**, sélectionne Windows, Français ou English. Quitte SpokenMark par son icône puis relance-le. Le choix reste indépendant de la langue des réunions. Les textes enregistrés et les noms de pistes historiques sont conservés.
+
+Le canal de mise à jour est inactif dans la préversion locale. Une édition avec canal signé propose une vérification manuelle et une vérification au lancement au plus une fois par jour. Le téléchargement demande confirmation. Windows présente ensuite l’installation. Une réunion ou un traitement en cours reporte cette opération. La version portable reste dans son dossier si tu choisis de passer au MSIX.
+
+## Réécouter un mot
+
+Sur les nouvelles transcriptions, sélectionne un mot puis clique sur **Écouter** à l’arrêt. Un double-clic choisit la phrase. Les horaires estimés par Whisper sont conservés dans le fichier local transcript.words avec la protection choisie pour la réunion. Si le texte change ou si le fichier manque, le lecteur utilise les sous-titres ou la ligne. Les archives antérieures restent intactes. **Retranscrire** permet de recalculer une réunion en remplaçant son texte une fois le traitement terminé.
+
+Une pause nette d’environ une seconde après un passage parlé permet de relancer la détection de langue. Le calcul peut prendre plus de temps. Une alternance sans pause, des voix simultanées et des noms propres peuvent toujours produire des omissions.
+
+## Partenaire
+
+[Manifst.net](https://manifst.net/) est partenaire de SpokenMark et apporte son expertise en gestion de projet.

@@ -61,3 +61,20 @@ python scripts/audit.py --archive dist/SpokenMark-sources.zip
 ```
 
 The history check examines reachable commits and identity metadata. The first, manually reviewed tree predates the manifest. New trees need their own matching inventory. Use a public or anonymous commit identity suitable for the project. Annotated tags require separate review. The workflow only runs after a Git transfer and cannot prevent a first disclosure. Review the exact files and commit metadata locally before any transfer. The commands above perform no upload.
+
+## Checks before distribution
+
+Run the following from the source directory with a fresh standard build. The graphical tests use a Windows desktop session and synthetic data. The signing test creates an ephemeral key and does not change Windows trust.
+
+```powershell
+python scripts/licenses.py --build-dir build
+Push-Location build
+try {
+    ./work/Policy-tests.ps1
+    python work/mcp/player-audit.py
+} finally {
+    Pop-Location
+}
+```
+
+The default check now covers OAuth discovery, read-only filtering and the persistence acknowledgment. Use --semantic and --fixed for the separate ONNX and local relay suites. Review component-review.json manually before distributing executables.

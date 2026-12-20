@@ -97,7 +97,7 @@ static class Ui {
   f.StartPosition=FormStartPosition.CenterScreen;
  }
  static Size SizeFromClientSizePublic(this Form f,int w,int h){return new Size(w+f.Width-f.ClientSize.Width,h+f.Height-f.ClientSize.Height);}
- public static void Folder(string path){try{ProcessFolder(path);}catch(Exception e){Alert(Form.ActiveForm,e.Message,"Dossier indisponible");}}
+ public static void Folder(string path){try{ProcessFolder(path);}catch(Exception e){Alert(Form.ActiveForm,e.Message,Lang.T("Dossier indisponible","Folder unavailable"));}}
  public static void Alert(Control owner,string body,string title="SpokenMark"){
   using(var d=new SpokenNotice(title,body,null))d.Prompt(owner);
  }
@@ -118,7 +118,7 @@ sealed class SpokenNotice:SpokenForm {
   Ui.Text(this,title,68,15,width-90,42,13,true);
   var content=Ui.Put(this,new Panel{AutoScroll=true},24,65,width-48,height);
   Ui.Put(content,new Label{AutoSize=true,Text=body,MaximumSize=new Size(width-68,0),UseMnemonic=false},0,0,width-68,height);
-  var safe=Ui.Action(this,action==null?"OK":"Annuler",action==null?356:186,87+height,120,39,null,action==null);
+  var safe=Ui.Action(this,action==null?"OK":Lang.T("Annuler","Cancel"),action==null?356:186,87+height,120,39,null,action==null);
   safe.DialogResult=action==null?DialogResult.OK:DialogResult.Cancel;
   AcceptButton=CancelButton=safe;ActiveControl=safe;
   if(action!=null)Ui.Action(this,action,316,87+height,160,39,null,true).DialogResult=DialogResult.OK;
@@ -164,4 +164,43 @@ class Sheet:Panel{
  public bool Highlight;
  public Sheet(){BackColor=Color.White;DoubleBuffered=ResizeRedraw=true;}
  protected override void OnPaintBackground(PaintEventArgs e){e.Graphics.Clear(Parent==null?Ui.Paper:Parent.BackColor);if(Width>24&&Height>24)Ui.Box(e.Graphics,new Rectangle(0,0,Width-1,Height-1),BackColor,Highlight?Ui.Teal:Ui.Edge,Height<48?7:12);}
+}
+
+// Only application labels pass through this helper. Stored transcripts, MCP wire
+// values, meeting identifiers and privacy preferences keep their original form.
+internal static class Lang {
+ internal static string Folder {
+  get{
+#if TEST
+   return AppDomain.CurrentDomain.BaseDirectory;
+#else
+   return UserData.Root;
+#endif
+  }
+ }
+ internal static string Preference {
+  get{
+   try{var s=File.ReadAllText(Path.Combine(Folder,"language.txt")).Trim();if(s=="en"||s=="fr")return s;}catch{}
+   return "auto";
+  }
+ }
+ static bool Choose(){
+  string pref=Preference;
+#if TEST
+  return pref=="en";
+#else
+  return pref=="en"||(pref=="auto"&&System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="fr");
+#endif
+ }
+ internal static readonly bool English=Choose();
+ public static string T(string fr,string en){return English?en:fr;}
+ public static string Speaker(string name){return English&&name=="Moi"?"Me":name;}
+ public static string State(string value){
+  if(!English)return value;
+  return value.Replace("Transcription terminée","Transcription complete").Replace("WAV conservé","WAV kept")
+   .Replace("Analyse","Analyzing").Replace("Moi","Me").Replace("Vérification FLAC","Checking FLAC")
+   .Replace("En attente","Waiting").Replace("En direct","Live").Replace("Direct","Live")
+   .Replace("attente de parole","waiting for speech").Replace("Chiffrement local","Encrypting locally")
+   .Replace("Échec","Failed").Replace("Mémoire faible","Low memory").Replace("reprise automatique","auto resume");
+ }
 }

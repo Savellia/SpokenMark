@@ -120,9 +120,11 @@ async function test(){
   assert.equal((await invoke('get_transcript',{meeting_id:one})).result.structuredContent.total,4);
   const hits=(await invoke('search_transcripts',{query:'budget'})).result.structuredContent;
   assert.equal(hits.total,1);
+  if(!process.argv.includes('--without-semantic')){
   const sense=(await invoke('search_semantic',{query:'Qui va envoyer la facture ?'})).result.structuredContent;
   assert.equal(sense.total,4);assert(sense.items.every(it=>it.meeting_id===one));
   assert.equal(sense.items[0].segment.index,3);
+  }
   assert(!fs.existsSync(marker));fs.writeFileSync(marker,'',{flag:'wx'});
   try{
    const r=(await invoke('list_meetings',{})).result;
@@ -130,7 +132,7 @@ async function test(){
    assert((await invoke('get_transcript',{meeting_id:one})).result.isError);
   }finally{fs.unlinkSync(marker);}
   assert.deepEqual(snapshot(),before);
-  console.log('Selection, context, keyword and semantic filtering, exclusions, unchanged archives and index OK');
+  console.log('Selection, context, keyword filtering, exclusions and unchanged archives OK');
  }finally{server.closeAllConnections();server.close();}
 }
 test().then(()=>console.log('PASS')).catch(e=>{console.error(e.message.slice(0,170),e.stack.split('\n').filter(l=>l.includes('at ')).slice(0,2));process.exitCode=1;});

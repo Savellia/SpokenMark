@@ -8,11 +8,15 @@ A Windows tray app that records Teams and Google Meet, transcribes meetings on y
 
 ![SpokenMark showing separate audio meters for participants, microphone and mix](docs/images/Apercu-simulation.png)
 
+## Project partner
+
+[Manifst.net](https://manifst.net/) is a SpokenMark partner and contributes its expertise in project management.
+
 ## Installation
 
 This is a local preview. There is no public release or download server yet. Build it from source using the [Windows build instructions](CONTRIBUTING.md).
 
-1. Keep the entire build output together in a folder you control. The desktop interface is in French.
+1. Keep the entire build output together in a folder you control. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply.
 2. Run **SpokenMark-Install.exe** to add Start menu and sign-in shortcuts for this Windows account. The installer uses the current folder in place. For a portable launch, open **SpokenMark.exe** directly.
 3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Activer avec mon micro** or **Mode manuel**. Automatic capture waits for an explicit choice. Both switches are remembered across restarts. Muting yourself in Teams or Meet does not mute the independent microphone track. Windows microphone access is required.
 4. Open **Capture** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quitter SpokenMark**.

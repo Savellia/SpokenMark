@@ -17,8 +17,8 @@ node=root/'outputs/MCP/Remote/node.exe'
 run(sys.executable,'work/mcp/tests.py')
 for name in ['selfhost-tests','continuous-tests']:
     run(node,'work/remote/'+name+'.cjs')
+run(node,'work/remote/tests.cjs',*(() if args.semantic else ('--without-semantic',)))
 if args.semantic:
-    run(node,'work/remote/tests.cjs')
     run(sys.executable,'work/mcp/index-tests.py')
 if args.fixed:
     run(node,'work/remote/fixed-tests.cjs')

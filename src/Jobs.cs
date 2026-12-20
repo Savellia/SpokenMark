@@ -129,7 +129,7 @@ static class Speech {
    }finally{Release();mutex.ReleaseMutex();}
   }
  }
- class Line {public TimeSpan start,end;public string text;}
+ class Line {public TimeSpan start,end;public string text;public readonly List<TimeSpan> words=new List<TimeSpan>();}
  class Preview {
   public string key;
   public readonly Dictionary<string,long> cursor=new Dictionary<string,long>();
@@ -153,7 +153,7 @@ static class Speech {
   for(int attempt=0;attempt<3;attempt++){
    Mode(live);
    if(device=="Référence"){
-    var psi=new ProcessStartInfo(PathIn(engine,"whisper-cli.exe"),"-m ggml-large-v3-turbo.bin -t "+jobs+" -l auto --vad -vm vad.bin -osrt -of "+Q(output)+" -f "+Q(wav)){WorkingDirectory=engine,UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
+    var psi=new ProcessStartInfo(PathIn(engine,"whisper-cli.exe"),"-m ggml-large-v3-turbo.bin -t "+jobs+" -l auto --vad -vm vad.bin -ml 1 -sow -osrt -of "+Q(output)+" -f "+Q(wav)){WorkingDirectory=engine,UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
     using(var p=Process.Start(psi)){
      try{p.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
      p.OutputDataReceived+=delegate{};p.BeginOutputReadLine();p.ErrorDataReceived+=delegate{};p.BeginErrorReadLine();
@@ -171,17 +171,38 @@ static class Speech {
   }throw new Exception("Aucun moteur disponible");
  }
  static void AddLines(List<Line> lines,string text,string who,long at,int offset,bool rescue,string track){
-  foreach(string block in Regex.Split(text.Trim(),@"\r?\n\s*\r?\n")){
-   if(block.Length==0)continue;
-   var m=Regex.Match(block,@"(\d\d:\d\d:\d\d,\d{3}) --> (\d\d:\d\d:\d\d,\d{3})\s+([\s\S]+)");
+  var shift=TimeSpan.FromMilliseconds(at/32.0+(track=="secours"?offset:0));
+  Line current=null;
+  foreach(string block in Regex.Split(text.Trim(),@"\r?\n[ \t]*\r?\n")){
+   if(String.IsNullOrWhiteSpace(block))continue;
+   var m=Regex.Match(block,@"(\d\d:\d\d:\d\d,\d{3}) --> (\d\d:\d\d:\d\d,\d{3})[ \t]*(?:\r?\n([\s\S]*))?$");
    if(!m.Success)throw new InvalidDataException("Sous-titre illisible");
-   var shift=TimeSpan.FromMilliseconds(at/32.0+(track=="secours"?offset:0));
+   string word=m.Groups[3].Value.Trim();
+   if(word.Length==0)continue; // Whisper sometimes emits an empty time marker.
    var a=TimeSpan.Parse(m.Groups[1].Value.Replace(',','.'),System.Globalization.CultureInfo.InvariantCulture)+shift;
    var b=TimeSpan.Parse(m.Groups[2].Value.Replace(',','.'),System.Globalization.CultureInfo.InvariantCulture)+shift;
    if(track=="participants"&&rescue&&a.TotalMilliseconds>=offset)continue;
    if(b<a)throw new InvalidDataException("Horodatage inversé");
-   lines.Add(new Line{start=a,end=b,text=who+"   "+m.Groups[3].Value.Trim()});
+   bool single=!Regex.IsMatch(word,@"\s");
+   if(current==null||!single||current.words.Count==0||a<current.words[current.words.Count-1]||
+      (a-current.end).TotalMilliseconds>650||current.text.Length>142||
+      Regex.IsMatch(current.text,@"[.!?…][»”""']?$")){
+    current=new Line{start=a,end=b,text=who+"   "+word};
+    lines.Add(current);
+   }else{
+    current.text+=" "+word;
+    if(b>current.end)current.end=b;
+   }
+   if(single)current.words.Add(a);
   }
+ }
+ static string WordIndex(List<Line> lines,string subtitles){
+  var timing=new StringBuilder(PlaybackCue.Tag(subtitles)).AppendLine();
+  foreach(var l in lines){
+   foreach(var time in l.words)timing.Append((time.Ticks/TimeSpan.TicksPerMillisecond).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+   timing.AppendLine();
+  }
+  return timing.ToString();
  }
  static string Subs(List<Line> lines){
   var subs=new StringBuilder();int i=0;
@@ -193,7 +214,11 @@ static class Speech {
   var txt=new StringBuilder(note);
   foreach(var l in lines)txt.AppendLine(Stamp(l.start).Replace(',','.')+"   "+l.text).AppendLine();
   if(lines.Count==0)txt.AppendLine(final?"Aucune parole détectée.":"En attente des premières paroles…");
-  if(final)Save(PathIn(d,"transcript.srt"),Subs(lines));
+  if(final){
+   string subs=Subs(lines);
+   Save(PathIn(d,"transcript.words"),WordIndex(lines,subs));
+   Save(PathIn(d,"transcript.srt"),subs);
+  }
   string output=PathIn(d,final?"transcript.txt":"brouillon.txt");string value=txt.ToString();
   if(final)Save(output,value);else SetState(output,value);
  }
@@ -205,11 +230,13 @@ static class Speech {
    if(power<320*65*65){
     quiet++;
     if(j>=32000*16&&quiet>best){best=quiet;cut=j+640-quiet*320;}
-    if(voice>=160&&quiet>=65&&j>32000*6){cut=j+640-quiet*320;best=quiet;break;}
+    // Give language auto-detection a new context after a substantial pause.
+    // Keep half the silence on each side so we never drop edge consonants.
+    if(voice>=45&&quiet>=50){cut=j+640-quiet*320;best=quiet;break;}
    }else{quiet=0;if(voice++==0)firstVoice=j;}
   }
   // Speech seen only in the look-ahead belongs to the next window.
-  int used=best>=65||(full&&best>=6)?cut:n;
+  int used=best>=50||(full&&best>=6)?cut:n;
   voicePresent=firstVoice<used;
   return used;
  }
@@ -257,7 +284,7 @@ static class Speech {
       r.Position=at+n;
       if(!voice){if(live)liveState.cursor[track]=r.Position;continue;}
       sound=true;
-      string part=prefix+suffix+".auto.srt."+at,cache=part+".srt";
+      string part=prefix+suffix+".auto2.srt."+at,cache=part+".srt";
       if(!File.Exists(cache)){
        if(live&&decoded>=1)break;
        if(!Ready(d))return;

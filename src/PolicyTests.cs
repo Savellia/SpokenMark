@@ -41,6 +41,29 @@ static class PolicyTests {
   }
   Check(!Directory.EnumerateFiles(Path.GetDirectoryName(p),".lecture-*").Any(),"No clear playback temp");
  }
+ static bool Reject(Action operation){
+  try{operation();return false;}catch(InvalidDataException){return true;}catch(System.Security.Cryptography.CryptographicException){return true;}
+ }
+ static void ReleaseChecks(){
+  string url="https://updates.example.org/releases/";
+  string pin=new string('A',64);
+  var feed=new UpdateChannel(url,pin);
+  string msg="SpokenMark.Desktop/x64\n"+url+"\n8.0.0.0\n512\n"+pin;
+  Check(feed.Parse(msg).FileName=="SpokenMark-8.0.0.0-x64.msix"&&feed.Parse(msg.Replace("8.0.0.0","0.0.0.1"))==null,"Upgrade only");
+  Check(Reject(()=>new UpdateChannel(url.Replace("https","http"),pin))&&Reject(()=>new UpdateChannel(url+"?a=1",pin))&&
+        Reject(()=>feed.Parse(msg.Replace("x64","other")))&&Reject(()=>feed.Parse(msg.Replace("512","99999999999")))&&
+        Reject(()=>feed.Parse(msg.Replace("example.org","example.com")))&&Reject(()=>feed.Verify(Encoding.UTF8.GetBytes(msg))),"Transport, scope, size and unsigned updates rejected");
+  var sample=File.ReadAllBytes("fixture.cms");string samplePin=File.ReadAllText("fixture.sha256");
+  Check(Encoding.UTF8.GetString(UpdateChannel.OpenSigned(sample,samplePin).ContentInfo.Content)=="synthetic signed metadata","Signed envelope with pinned test key");
+  Check(Reject(()=>UpdateChannel.OpenSigned(sample,pin))&&Reject(()=>new UpdateChannel(url,samplePin).Verify(sample)),"Different signer and untrusted certificate rejected");
+  sample[sample.Length-1]^=1;
+  Check(Reject(()=>UpdateChannel.OpenSigned(sample,samplePin)),"Altered signature rejected");
+  Check(UpdateChannel.Load()==null,"No built-in update endpoint");
+  var table="1\n00:00:01,100 --> 00:00:03,000\nMoi   Test simple.\n\n";
+  var cue=PlaybackCue.Find("00:00:01.100   Moi   Test simple.",28,table);
+  string times=PlaybackCue.Tag(table)+"\n1100 2080 \n";
+  Check(cue.WordStart(table,times)==2025&&cue.WordStart(table+" ",times)<0&&cue.WordStart(table,times.Replace("2080","4010"))<0,"Word cue and stale index");
+ }
  static void Cues(){
   string row="00:00:06   Moi   Oui.",txt="Note\n\n"+row+"\n\n"+row+"\n";
   string srt="1\r\n00:00:06,001 --> 00:00:06,200\r\nMoi   Oui.\r\n\r\n2\r\n00:00:06,530 --> 00:00:07,111\r\nMoi   Oui.\r\n\r\n";
@@ -67,7 +90,7 @@ static class PolicyTests {
  }
  public static void Run(){
   Application.EnableVisualStyles();
-  Cues();
+  Cues();ReleaseChecks();
   Speech.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixtures");
   Directory.CreateDirectory(Speech.Root);
   int asked=0;
@@ -85,6 +108,7 @@ static class PolicyTests {
   Check(asked==2&&CaptureChoice.Automatic&&CaptureChoice.Microphone,"Explicit first-run acceptance");
   var initial=StoragePolicy.Read();
   Check(!initial.Encrypt&&initial.Days==0,"Default keeps all archives");
+  Snapshot(new AboutWindow(),"about");
   Snapshot(new WelcomeChoice(),"welcome");
   Snapshot(new PrivacyWindow(),"privacy");
   using(var frame=new SpokenForm{ClientSize=new Size(1032,622)}){
@@ -115,7 +139,10 @@ static class PolicyTests {
   File.WriteAllText(Path.Combine(dir,"etat.txt"),"Transcription terminée");
   string large=Path.Combine(dir,"micro.wav");
   byte[] bytes=new byte[2200001];new Random(7).NextBytes(bytes);File.WriteAllBytes(large,bytes);
+  var wordFile=Path.Combine(dir,"transcript.words");
+  File.WriteAllText(wordFile,"fake timestamps");
   MeetingVault.Finish(dir);MeetingVault.Finish(dir);
+  Check(MeetingVault.Encrypted(wordFile)&&MeetingVault.ReadText(wordFile)=="fake timestamps","Protected timing index");
   Check(MeetingVault.ReadText(text).Contains("Cerise")&&!File.ReadAllText(text).Contains("Cerise"),"Encrypted transcript, repeated protection");
   using(var f=MeetingVault.Open(large)){
    f.Position=1048572;byte[] b=new byte[26];

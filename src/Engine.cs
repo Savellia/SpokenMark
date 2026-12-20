@@ -18,7 +18,7 @@ sealed class LocalEngine: IDisposable {
   if(File.Exists(srt))File.Delete(srt);
   if(proc==null||proc.HasExited){
    Dispose();
-   var psi=new ProcessStartInfo(bin,"-m "+Q(Path.Combine(dir,"ggml-large-v3-turbo.bin"))+" -oved "+device+" -t "+threads+" -l auto --vad -vm "+Q(Path.Combine(dir,"vad.bin"))+" -osrt -of "+Q(output)+" -f "+Q(wav)){
+   var psi=new ProcessStartInfo(bin,"-m "+Q(Path.Combine(dir,"ggml-large-v3-turbo.bin"))+" -oved "+device+" -t "+threads+" -l auto --vad -vm "+Q(Path.Combine(dir,"vad.bin"))+" -ml 1 -sow -osrt -of "+Q(output)+" -f "+Q(wav)){
     WorkingDirectory=Path.GetDirectoryName(bin),UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
    };
    psi.EnvironmentVariables["ECHO_STREAM"]="1";

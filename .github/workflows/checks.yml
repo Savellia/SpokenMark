@@ -17,3 +17,9 @@ jobs:
       - run: python tests/privacy_test.py
       - run: python scripts/build.py --test-only --tests
       - run: python scripts/check.py
+      - run: python scripts/licenses.py --build-dir build
+      - shell: pwsh
+        working-directory: build
+        run: |
+          ./work/Policy-tests.ps1
+          python work/mcp/player-audit.py

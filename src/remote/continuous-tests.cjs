@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const assert=require('node:assert/strict');
 const {createHash,randomBytes}=require('node:crypto');
 const root=path.resolve(__dirname,'../mcp/testbin');
-const {session,prepare}=require(path.join(root,'MCP/Remote/gateway.cjs'));
+const {session,prepare,withReceipts}=require(path.join(root,'MCP/Remote/gateway.cjs'));
 const {auth}=require(path.join(root,'MCP/Remote/oauth.cjs'));
 const one='Teams_2026-12-18_09-10-11-222';
 const two='Meet_2026-12-19_10-20-30-333';
@@ -64,6 +64,8 @@ async function test(){
   const client={client_id:c.client_id};
   const html=a.authorize(enc({...client,redirect_uri:uri,state:'demo',response_type:'code',code_challenge,code_challenge_method:'S256'}));
   assert(html.includes('actuelles et futures'));
+  const english=a.authorize(enc({...client,redirect_uri:uri,state:'demo-en',response_type:'code',code_challenge,code_challenge_method:'S256'}),true);
+  assert(english.includes('current and future meetings')&&english.includes('Allow ChatGPT')&&english.includes('One-time code'));
   const request=html.match(/name="request" value="([^"]+)"/)[1];
   const code=new URL(a.consent(enc({pin,request,accept:'yes'}))).searchParams.get('code');
   let token=a.token(enc({...client,redirect_uri:uri,grant_type:'authorization_code',code,code_verifier}));
@@ -83,4 +85,17 @@ async function test(){
   console.log('PASS simulated 96 minutes, PIN rotation, OAuth expiry, refresh, reconnect and 31-day inactivity');
  }finally{Date.now=real;}
 }
-test().catch(e=>{console.error(e.message.slice(0,160),e.stack.split('\n')[1]);process.exitCode=1;});
+async function receipts(){
+ const input=new (require('node:events').EventEmitter)(),out=[];
+ let failed=false,delivered=false;
+ const notify=withReceipts(x=>out.push(x),input,()=>{failed=true;},100);
+ notify({kind:'save',state:'synthetic'});
+ const ready=notify.persisted().then(()=>{delivered=true;});
+ await Promise.resolve();assert(!delivered);
+ input.emit('line',JSON.stringify({stored:out[0].receipt}));
+ await ready;assert(delivered&&!failed);
+ notify({kind:'save',state:'synthetic'});
+ await assert.rejects(notify.persisted(),/profile unavailable/);assert(failed);
+ console.log('PASS profile acknowledgment and interrupted write');
+}
+receipts().then(test).catch(e=>{console.error(e.message.slice(0,160),e.stack.split('\n')[1]);process.exitCode=1;});

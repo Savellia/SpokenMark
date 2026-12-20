@@ -132,7 +132,7 @@ internal static class MeetingVault {
   }
  }
  internal static bool Content(string n){
-  return Regex.IsMatch(n,@"\A(?:(?:transcript\.(?:srt|txt)|brouillon\.txt)(?:\.saving)?|mcp-note-[a-f0-9]{32}\.json|(?:mix|participants|micro|secours|mix-reconstitue)\.(?:wav|flac)|(?:participants|micro|secours)(?:\.[a-f0-9]{32})?\.auto\.srt\.\d+(?:\.writing)?\.(?:wav|srt)|sortie\.txt)\z");
+  return Regex.IsMatch(n,@"\A(?:(?:transcript\.(?:srt|txt|words)|brouillon\.txt)(?:\.saving)?|mcp-note-[a-f0-9]{32}\.json|(?:mix|participants|micro|secours|mix-reconstitue)\.(?:wav|flac)|(?:participants|micro|secours)(?:\.[a-f0-9]{32})?\.auto2?\.srt\.\d+(?:\.writing)?\.(?:wav|srt)|sortie\.txt)\z");
  }
  internal static void WriteText(string path,string text,bool replace){
   bool protect=Protected(Path.GetDirectoryName(path))&&Content(Path.GetFileName(path));

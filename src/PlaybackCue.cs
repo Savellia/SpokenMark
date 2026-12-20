@@ -12,7 +12,26 @@ internal sealed class PlaybackCue {
  static readonly Regex Breaks=new Regex(@"[.!?…]+[»”""']?\s+(?=\S)");
  internal int Start,End;
  string track;
- int sentence,count=1;
+ int sentence,count=1,rowIndex=-1,wordIndex=-1;
+ internal static string Tag(string subtitles){
+  using(var sha=System.Security.Cryptography.SHA256.Create())
+   return Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(subtitles)));
+ }
+ // An index is only valid for the exact subtitle revision. Old and edited
+ // transcripts keep the segment-level fallback, including during a retry.
+ internal int WordStart(string srt,string table){
+  if(rowIndex<0||wordIndex<0||String.IsNullOrEmpty(srt)||String.IsNullOrEmpty(table))return -1;
+  using(var r=new StringReader(table)){
+   if(r.ReadLine()!=Tag(srt))return -1;
+   for(int i=0;i<rowIndex;i++)if(r.ReadLine()==null)return -1;
+   string line=r.ReadLine();
+   if(line==null)return -1;
+   string[] values=line.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+   int pos;
+   if(wordIndex>=values.Length||!int.TryParse(values[wordIndex],NumberStyles.None,CultureInfo.InvariantCulture,out pos)||pos<Start||pos>=End)return -1;
+   return Math.Max(Start,pos-55);
+  }
+ }
 
  static int Ms(string raw){
   TimeSpan time;
@@ -47,7 +66,9 @@ internal sealed class PlaybackCue {
    if(row.Index>=selected.Index)break;
    if(row.Groups[1].Value==selected.Groups[1].Value&&Normalize(Content(text,row))==key)ordinal++;
   }
+  int number=-1;
   foreach(Match sub in Subtitle.Matches(srt)){
+   number++;
    int a=Ms(sub.Groups[1].Value),b=Ms(sub.Groups[2].Value);
    if(a<0||b<a||(precise?a!=start:a/1000!=start/1000))continue;
    int body=sub.Index+sub.Length;
@@ -56,7 +77,12 @@ internal sealed class PlaybackCue {
    if(end<0||(crlf>=0&&crlf<end))end=crlf;
    if(Normalize(srt.Substring(body,(end<0?srt.Length:end)-body))!=key)continue;
    if(ordinal>0){ordinal--;continue;}
-   cue.Start=a;cue.End=b;
+   cue.Start=a;cue.End=b;cue.rowIndex=number;
+   int w=-1;
+   foreach(Match part in Regex.Matches(content,@"\S+")){
+    if(w>=0&&index>=from+part.Index&&index<from+part.Index+part.Length)cue.wordIndex=w;
+    w++;
+   }
    if(key.StartsWith("Moi ",StringComparison.Ordinal))cue.track="micro";
    if(key.StartsWith("Participants ",StringComparison.Ordinal))cue.track="participants";
    foreach(Match stop in Breaks.Matches(content)){

@@ -32,7 +32,7 @@ static class Install {
    if(args.Length!=1||args[0]!="--test")return 2;
    Register(PathTo("mock/start"),PathTo("mock/programs"),PathTo("mock/data"));
 #else
-   if(!Ui.Confirm(null,"Installer SpokenMark pour ce compte ?","Conserve ce dossier à son emplacement actuel. SpokenMark ajoutera ses raccourcis au menu Démarrer et au démarrage Windows. Les réunions Teams et Meet et ton micro seront enregistrés automatiquement. Préviens les participants et recueille les accords nécessaires.","Installer"))return 0;
+   if(!Ui.Confirm(null,"Installer SpokenMark pour ce compte ?","Conserve ce dossier à son emplacement actuel. SpokenMark ajoutera ses raccourcis au menu Démarrer et au démarrage Windows. Au premier lancement, tu choisiras entre capture automatique avec micro et mode manuel.","Installer"))return 0;
    Register(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Environment.GetFolderPath(Environment.SpecialFolder.Programs),UserData.Root);
    Process.Start(new ProcessStartInfo(PathTo("SpokenMark.exe")){UseShellExecute=false,WorkingDirectory=Home});
 #endif

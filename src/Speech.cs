@@ -34,10 +34,20 @@ class Preferences:UserControl {
   Ui.Text(right,"Décoche pour lancer le calcul à la fin de la réunion. Si la mémoire manque, le calcul attend puis reprend.",21,208,502,48,9.3f,false,Ui.LR);
   var lower=Ui.Put(this,new Sheet(),28,377,976,155,Ui.LR);
   Ui.Text(lower,"Confidentialité et accès MCP",20,12,530,32,13,true);
-  Ui.Text(lower,"Sur ce PC par défaut    ·    Accès distant sur invitation",20,47,684,26,10,true,Ui.LR).ForeColor=Ui.Teal;
-  Ui.Text(lower,"Le partage automatique inclut les prochaines transcriptions sauf exclusions MCP. Les extraits consultés quittent le PC. « Arrêter le partage » coupe aussi la reprise.",20,76,687,65,9.6f,false,Ui.LR);
-  Ui.Action(lower,"Exclusions MCP",742,28,212,37,()=>Modules.Permissions(FindForm()),false,Ui.RT);
-  Ui.Action(lower,"Partage distant",742,78,212,37,Modules.Share,true,Ui.RT);
+  var summary=Ui.Text(lower,"",20,45,664,26,10,true,Ui.LR);
+  Action update=delegate{
+   try{var policy=StoragePolicy.Read();
+    summary.Text=(policy.Encrypt?"Chiffrement activé":"Chiffrement désactivé")+"    ·    "+(policy.Days==0?"Ne jamais supprimer":"Corbeille après "+policy.Days+" jours");
+    summary.ForeColor=Ui.Teal;
+   }catch{summary.Text="Réglages de stockage indisponibles";summary.ForeColor=Ui.Red;}
+  };update();
+  Ui.Text(lower,"Le partage automatique inclut les prochaines transcriptions sauf exclusions MCP. Les extraits consultés quittent le PC. « Arrêter le partage » coupe aussi la reprise.",20,73,664,69,9.6f,false,Ui.LR);
+  Ui.Action(lower,"Confidentialité locale",726,12,228,37,delegate{
+    try{using(var f=new PrivacyWindow())if(f.ShowDialog(FindForm())==DialogResult.OK)update();}
+    catch{Ui.Alert(this,"Réglages de confidentialité indisponibles.","SpokenMark");}
+  },true,Ui.RT);
+  Ui.Action(lower,"Exclusions MCP",726,58,228,37,()=>Modules.Permissions(FindForm()),false,Ui.RT);
+  Ui.Action(lower,"Partage distant",726,104,228,37,Modules.Share,false,Ui.RT);
   AutoScroll=true;AutoScrollMinSize=new Size(0,551);
   mode.SelectedIndexChanged+=delegate{try{File.WriteAllText(Speech.pref,new[]{"Auto","CPU","Référence"}[mode.SelectedIndex]);}catch{Ui.Alert(this,"Le moteur n’a pas pu être enregistré.","SpokenMark");}};
   flac.CheckedChanged+=delegate{SaveSwitch(flac,"wav",Flac);};
@@ -70,6 +80,7 @@ static class Modules {
   if(module==null)module=System.Reflection.Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"SpokenMark-Search.exe"));
   return module.GetType("SpokenSearch",true).GetMethod(method).Invoke(null,args);
  }
+ public static void DropIndex(string id){Invoke("DropIndex",id);}
  public static Form Search(){return (Form)Invoke("CreateView");}
  public static void Permissions(Form owner){try{Invoke("Permissions",owner);}catch{Ui.Alert(owner,"Vérifie le module de recherche.","SpokenMark");}}
 }
@@ -86,10 +97,11 @@ class Library:UserControl {
  string current="",loaded="";bool rendering;
  System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
  public Action<int> CountChanged;
- WasapiOut player;WaveStream source;string tempAudio;
+ WasapiOut player;WaveStream source;string tempAudio;Stream backing;
  void StopPlayback(){
   if(player!=null){var prior=player;player=null;prior.Stop();prior.Dispose();}
   if(source!=null){source.Dispose();source=null;}
+  if(backing!=null){backing.Dispose();backing=null;}
   if(tempAudio!=null){try{File.Delete(tempAudio);}catch{}tempAudio=null;}
   play.Text="Écouter";
  }
@@ -99,8 +111,7 @@ class Library:UserControl {
    if(second<0&&player!=null){if(player.PlaybackState==PlaybackState.Playing){player.Pause();play.Text="Reprendre";}else{player.Play();play.Text="Pause audio";}return;}
    StopPlayback();
    string p=AudioFiles.Mix(current);if(p==null)return;
-   if(p.EndsWith(".flac")){try{source=new MediaFoundationReader(p);}catch{tempAudio=AudioFiles.Unpack(p);source=new WaveFileReader(tempAudio);}}
-   else source=new WaveFileReader(p);
+   source=AudioFiles.Play(p,out tempAudio,out backing);
    source.CurrentTime=TimeSpan.FromSeconds(Math.Max(0,second));
    var active=new WasapiOut();player=active;active.Init(source);
    active.PlaybackStopped+=delegate{if(player==active&&!IsDisposed)BeginInvoke(new Action(delegate{if(player==active)StopPlayback();}));};
@@ -239,16 +250,17 @@ class Library:UserControl {
    play.Enabled=audio;pause.Visible=queued;pause.Text=File.Exists(Path.Combine(current,"pause"))?"Reprendre":"Suspendre";
    status.Text=(queued?(fresh?"Brouillon   ·   ":File.Exists(file)?"Version précédente   ·   ":""):"")+s;
    status.ForeColor=s.StartsWith("Échec")?Ui.Red:s=="Terminée"?Ui.Teal:Ui.Muted;
+   if(!queued&&s=="Terminée"&&MeetingVault.Protected(current))status.Text+="   ·   Chiffrée";
    retry.Visible=!queued&&audio;retry.Text=File.Exists(file)?"Retranscrire":"Transcrire";
    string key=file+File.GetLastWriteTimeUtc(file).Ticks;
    if(key!=loaded){
-    string text=File.Exists(file)?File.ReadAllText(file):"";
+    string text=File.Exists(file)?MeetingVault.ReadText(file):"";
     if(text!=body.Text){int pos=body.SelectionStart;body.Text=text;body.SelectionStart=Math.Min(pos,text.Length);}
     loaded=key;hint.Text=audio?"Double-clique sur une ligne pour l’écouter.":live?"L’écoute sera disponible après la capture.":"";
    }
    empty.Visible=body.TextLength==0;empty.Text=queued?"La transcription s’affichera ici dès les premiers passages.":"Aucun texte disponible pour cette réunion.";
    copy.Enabled=find.Enabled=query.Enabled=body.TextLength>0;
-  }catch(IOException){status.Text="Mise à jour de la transcription…";}
+  }catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){body.Clear();loaded="";status.Text="Transcription indisponible. Vérifie les fichiers et le compte Windows.";}
  }
 }
 class ReaderForm:SpokenForm{

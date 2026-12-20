@@ -51,9 +51,12 @@ static class Speech {
   return true;
  }
  static void SetState(string path,string value){
-  if(!File.Exists(path)||File.ReadAllText(path)!=value)Save(path,value);
+  if(!File.Exists(path)||MeetingVault.ReadText(path)!=value)Save(path,value);
  }
  public static void Save(string p,string content){
+  if(MeetingVault.Content(Path.GetFileName(p))&&MeetingVault.Protected(Path.GetDirectoryName(p))){
+   MeetingVault.WriteText(p,content,true);return;
+  }
   string tmp=p+".saving";
   for(int n=0;;n++){
    try{File.WriteAllText(tmp,content,Encoding.UTF8);if(File.Exists(p))File.Replace(tmp,p,null);else File.Move(tmp,p);return;}
@@ -109,11 +112,14 @@ static class Speech {
         Save(state,"Vérification FLAC");
         try{AudioFiles.Archive(d);}catch(Exception ex){result+=" • WAV conservé • "+ex.Message;}
        }
+       if(MeetingVault.Protected(d)){Save(state,"Chiffrement local");MeetingVault.Finish(d);}
        Save(state,result);File.Delete(flag);
       }catch(Exception e){
        Release();
        if(Live(d)){SetState(state,"Enregistrement • transcription différée");continue;}
-       Save(state,"Échec • "+e.Message);File.Delete(flag);
+       string failure="Échec • "+e.Message;
+       try{MeetingVault.Finish(d);}catch{failure="Échec du chiffrement • fichiers possiblement en clair. Vérifie l’espace libre et relance la transcription.";}
+       Save(state,failure);File.Delete(flag);
       }
      }
      if(!more)return;
@@ -230,7 +236,7 @@ static class Speech {
    if(!File.Exists(wav))continue;
    tracks++;int decoded=0;
    try{
-    using(var stream=new FileStream(wav,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+    using(var stream=MeetingVault.Open(wav))
     using(var r=new WaveFileReader(stream)){
      if(r.WaveFormat.SampleRate!=16000||r.WaveFormat.Channels!=1||r.WaveFormat.BitsPerSample!=16)throw new Exception("Format de piste non pris en charge.");
      var data=windowBuffer??(windowBuffer=new byte[32000*27]);long length=r.Length;
@@ -264,12 +270,13 @@ static class Speech {
         Decode(audio,draft,live);Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(r.Position*100/length)+" % • "+device+eta);
         var text=File.ReadAllText(draft+".srt");
         AddLines(new List<Line>(),text,who,at,offset,rescue,track);
-        File.Move(draft+".srt",cache);
+        if(MeetingVault.Protected(d)){MeetingVault.WriteText(cache,text,false);File.Delete(draft+".srt");}
+        else File.Move(draft+".srt",cache);
        }finally{if(File.Exists(audio))File.Delete(audio);}
        decoded++;spent+=AwakeSeconds()-started;coverage+=n;
-       AddLines(lines,File.ReadAllText(cache),who,at,offset,rescue,track);
+       AddLines(lines,MeetingVault.ReadText(cache),who,at,offset,rescue,track);
        if(!live)Publish(d,note,new List<Line>(lines),false);
-      }else AddLines(lines,File.ReadAllText(cache),who,at,offset,rescue,track);
+      }else AddLines(lines,MeetingVault.ReadText(cache),who,at,offset,rescue,track);
       if(live)liveState.cursor[track]=r.Position;
      }
      if(!sound&&!live&&!(rescue&&track=="participants"))note+=who+" • piste sans signal significatif.\r\n";

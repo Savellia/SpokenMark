@@ -24,17 +24,44 @@ static class AudioFiles {
   }
  }
  static string Q(string s){return "\""+s+"\"";}
- static void Execute(string args){
-  using(var p=Process.Start(new ProcessStartInfo(Flac,"-s "+args){UseShellExecute=false,CreateNoWindow=true})){
+ static void Execute(string args,string input=null){
+  using(var p=Process.Start(new ProcessStartInfo(Flac,"-s "+args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=input!=null})){
    try{p.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
+   if(input!=null){
+    try{using(var source=MeetingVault.Open(input))using(var sink=p.StandardInput.BaseStream)source.CopyTo(sink);}
+    catch{try{p.Kill();}catch{}throw;}
+   }
    if(!p.WaitForExit(600000)){p.Kill();throw new TimeoutException("FLAC");}
    if(p.ExitCode!=0)throw new Exception("FLAC • code "+p.ExitCode);
   }
  }
  public static string Unpack(string path){
   string dest=Path.Combine(Path.GetDirectoryName(path),".lecture-"+Guid.NewGuid().ToString("N")+".wav");
-  try{Execute("-d -o "+Q(dest)+" "+Q(path));return dest;}
+  try{
+   if(MeetingVault.Encrypted(path))Execute("-d -o "+Q(dest)+" -",path);
+   else Execute("-d -o "+Q(dest)+" "+Q(path));
+   return dest;
+  }
   catch{if(File.Exists(dest))File.Delete(dest);throw;}
+ }
+ public static WaveStream Play(string path,out string temp,out Stream backing){
+  temp=null;backing=null;
+  bool flac=path.EndsWith(".flac",StringComparison.OrdinalIgnoreCase);
+  if(!MeetingVault.Encrypted(path)){
+   if(!flac)return new WaveFileReader(path);
+   try{return new MediaFoundationReader(path);}catch{}
+  }else{
+   backing=MeetingVault.Open(path);
+   try{
+    if(!flac)return new WaveFileReader(backing);
+    return new StreamMediaFoundationReader(backing,new MediaFoundationReader.MediaFoundationReaderSettings());
+   }catch{backing.Dispose();backing=null;if(!flac)throw;}
+  }
+  temp=Unpack(path);
+  try{
+   backing=new FileStream(temp,FileMode.Open,FileAccess.Read,FileShare.None,65536,FileOptions.DeleteOnClose);
+   return new WaveFileReader(backing);
+  }catch{if(backing!=null)backing.Dispose();if(File.Exists(temp))File.Delete(temp);throw;}
  }
  static string HashPcm(string f){
   using(var r=new WaveFileReader(f))using(var sha=SHA256.Create()){
@@ -51,6 +78,7 @@ static class AudioFiles {
   foreach(string name in Names){
    string wav=Path.Combine(d,name+".wav"),dest=Path.ChangeExtension(wav,"flac");
    if(!File.Exists(wav))continue;
+   if(MeetingVault.Encrypted(wav))throw new IOException("Piste déjà protégée");
    if((File.GetAttributes(wav)&FileAttributes.ReparsePoint)!=0)throw new IOException("Lien ignoré");
    string tmp=dest+".tmp-"+Guid.NewGuid().ToString("N");
    try{

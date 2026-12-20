@@ -49,6 +49,8 @@ class Entry {
    if(acquired){
     try{
      Application.EnableVisualStyles();
+     try{CaptureChoice.Ensure(CaptureChoice.Ask);}
+     catch{Ui.Alert(null,"Impossible de mémoriser le choix de capture. Aucun enregistrement ne démarrera.","Stockage indisponible");return 1;}
      var app=new Dashboard(Array.IndexOf(args,"--tray")>=0);
      Modules.ResumeShare();
      Application.Run(app);
@@ -473,8 +475,8 @@ class Dashboard:SpokenForm {
   scope=Ui.Put(p,new ScopeView(),28,112,w-56,h-304,Ui.All);
   stats=Ui.Text(p,"10 dernières secondes    ·    Mono 16 kHz",29,h-188,w-64,28,9.3f,false,Ui.LRB);
   var switches=Ui.Put(p,new Sheet(),28,h-151,w-56,92,Ui.LRB);
-  auto=Ui.Put(switches,new Switch{Text="Enregistrement automatique",Checked=true},20,11,385,34);
-  mic=Ui.Put(switches,new Switch{Text="Mon microphone",Checked=true},440,11,385,34);
+  auto=Ui.Put(switches,new Switch{Text="Enregistrement automatique",Checked=CaptureChoice.Automatic},20,11,385,34);
+  mic=Ui.Put(switches,new Switch{Text="Mon microphone",Checked=CaptureChoice.Microphone},440,11,385,34);
   Ui.Text(switches,"Au démarrage d’une réunion détectée",71,44,342,36,9.6f);
   Ui.Text(switches,"Indépendant du mode muet de Teams et Meet",491,44,w-565,36,9.6f,false,Ui.LR);
   Ui.Text(p,"Demande l’accord des participants. Une capture de la sortie complète peut inclure d’autres sons.",28,h-56,w-224,48,9.3f,false,Ui.LRB);
@@ -515,18 +517,25 @@ class Dashboard:SpokenForm {
   InstallLibrary();
   animate.Interval=50;animate.Tick+=delegate{if(rec!=null)scope.UpdateScope(rec,mic.Checked);};
   start.Click+=delegate{if(rec!=null){blocked=true;End();}else Begin(blocked||misses>0?"":last);};
-  mic.CheckedChanged+=delegate{if(rec!=null)rec.muted=!mic.Checked;RefreshTray();};
-  auto.CheckedChanged+=delegate{message="";RefreshTray();detail.Text=IdleHint();};
+  mic.CheckedChanged+=delegate{SaveChoice();if(rec!=null)rec.muted=!mic.Checked;RefreshTray();};
+  auto.CheckedChanged+=delegate{SaveChoice();message="";RefreshTray();detail.Text=IdleHint();};
   timer.Interval=1000;timer.Tick+=delegate{Poll();};timer.Start();
-  SetupTray();try{Speech.Resume();}catch(Exception ex){detail.Text=ex.Message;}
+  detail.Text=IdleHint();SetupTray();try{Speech.Resume();}catch(Exception ex){detail.Text=ex.Message;}
+ }
+ void SaveChoice(){
+  try{CaptureChoice.Save(auto.Checked,mic.Checked);}
+  catch{Ui.Alert(this,"Ce choix est actif pour cette session seulement. Vérifie le dossier du profil avant de quitter.","Préférence non enregistrée");}
  }
  string IdleHint(){return auto.Checked?"Teams et Google Meet seront enregistrés dès leur détection.":"Clique sur Enregistrer pour lancer une capture. Choisis la sortie dans Réglages.";}
  void Begin(string app){
   try{
+   var policy=StoragePolicy.Read();
    Directory.CreateDirectory(dir);source=app;Detect.hold=app;message="";
    string name=(app==""?"Manuel":app)+"_"+DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff")+".wav";
    string session=Path.Combine(dir,Path.GetFileNameWithoutExtension(name));
+   if(Directory.Exists(session)||!MeetingVault.PlainItem(dir))throw new IOException("Dossier indisponible.");
    Directory.CreateDirectory(session);sessionPath=session;
+   policy.InitializeSession(session);
    guard=new FileStream(Path.Combine(session,"capture.lock"),FileMode.CreateNew,FileAccess.Write,FileShare.Read);
    alertRemote=alertLocal=false;lastRebind=-20;
    desktopTeams=app=="Teams"&&(Detect.owner=="ms-teams"||Detect.owner=="teams"||Detect.owner=="msedgewebview2");
@@ -578,6 +587,7 @@ class Dashboard:SpokenForm {
     if(rec.Time.TotalHours>=12){Fail("Limite de 12 h atteinte.");return;}
    }
    if(++cycles%10==0)RefreshCount();
+   if(rec==null&&cycles%60==15)StoragePolicy.Schedule();
    if(cycles%2!=0)return;
    if(rec!=null&&source=="")return;
    string app;

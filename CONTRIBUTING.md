@@ -29,6 +29,7 @@ The automated suite creates synthetic meetings next to TEST-only executables. It
 Set-Location build
 Copy-Item (Get-ChildItem work/mcp/testbin/fixtures -Filter mix.wav -File -Recurse | Select-Object -First 1).FullName work/phrase.wav
 ./work/QA-tests.ps1
+./work/Policy-tests.ps1
 ./work/Icon-tests.ps1
 Set-Location ..
 ```

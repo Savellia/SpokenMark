@@ -9,7 +9,7 @@ Ouvre **SpokenMark.exe** ou clique sur l’icône dans la barre système. La cro
 | Recherche | Rechercher dans plusieurs réunions et retrouver le contexte d’un extrait | Ctrl + 3 ou Ctrl + K |
 | Réglages | Choisir le moteur et la sortie manuelle, gérer le stockage et les accès MCP | Ctrl + 4 |
 
-L’état de la capture reste visible en haut à droite. Clique dessus pour revenir aux pistes. La sortie choisie dans **Réglages** concerne le mode manuel. Les deux interrupteurs de **Capture** sont actifs par défaut à chaque lancement du moniteur.
+L’état de la capture reste visible en haut à droite. Clique dessus pour revenir aux pistes. La sortie choisie dans **Réglages** concerne le mode manuel. Au premier lancement sur ce profil, choisis **Activer avec mon micro** ou **Mode manuel**. Aucun enregistrement ne commence avant ton choix. Fermer cette première fenêtre garde le mode manuel. Les deux interrupteurs de **Capture** sont ensuite mémorisés, même après un redémarrage de Windows. La question ne revient pas à chaque réunion.
 
 ![Les trois pistes au repos](images/Apercu-simulation.png)
 
@@ -56,7 +56,15 @@ Pour réserver davantage de ressources à Teams ou Meet, décocher « Transcrire
 
 Pour les nouvelles réunions, les WAV temporaires sont vidés régulièrement. En cas d’interruption le programme tente de réparer les longueurs des en-têtes lors de la reprise du traitement. Les dernières secondes non écrites peuvent manquer. Après transcription complète, les pistes et le mixage sont convertis en FLAC et leur contenu PCM est vérifié après décodage avant retrait du WAV temporaire. Cette conversion ne concerne pas les WAV des anciennes versions. En cas de manque d’espace ou d’échec, vérifier les WAV conservés. Une ancienne piste secours.wav est alignée avec offset.txt.
 
-Les enregistrements, transcriptions et notes restent en local sans chiffrement applicatif. La recherche **Sens FR / EN** conserve séparément un index chiffré pour le compte Windows. Cet index se met à jour lors des recherches. Pour le supprimer, ouvrir **Recherche → Accès MCP → Vider l’index**. Voir le [guide du connecteur](MCP.md).
+Ouvre **Réglages → Confidentialité locale**. Ces deux réglages sont indépendants.
+
+- **Ne jamais supprimer** est la valeur initiale. La conservation illimitée ne déplace aucune réunion. Si tu choisis 30, 90, 180 ou 365 jours, tu dois confirmer. Seules les réunions créées pendant cette période de conservation limitée sont concernées. Le délai se compte depuis la dernière modification. L’application vérifie les échéances au démarrage puis toutes les six heures. Un changement de délai s’applique aux réunions déjà inscrites, un retour à « Ne jamais supprimer » annule leurs échéances. Une réactivation ne les réinscrit pas.
+- Les dossiers arrivés à échéance sont envoyés à la Corbeille Windows avec leurs notes. Un traitement en cours, une erreur, un verrou, un lien ou un contenu non reconnu empêchent le nettoyage. Une restauration reste possible tant que Windows conserve le dossier. Désactive la conservation limitée avant de restaurer un dossier.
+- **Chiffrer les prochaines réunions** est désactivé à l’installation. Si tu l’actives, les pistes, extraits de transcription, brouillons, textes et notes des nouvelles réunions sont protégés par [Windows DPAPI](https://learn.microsoft.com/fr-fr/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) pour ton compte. Les fichiers gardent leur nom mais se lisent dans SpokenMark. Ne renomme pas les dossiers ou fichiers chiffrés. Garde une sauvegarde adaptée du profil Windows. Perdre le profil peut rendre la lecture impossible.
+- Le chiffrement des pistes intervient à la fin du traitement. Pendant la capture, la transcription, une pause ou après une interruption, des fichiers peuvent rester en clair. Les opérations de lecture et de retranscription peuvent créer des fichiers temporaires. Vérifie le statut « Chiffrée » dans Transcriptions. Les horodatages, noms et informations de diagnostic restent visibles. Le chiffrement ne retire pas les accès MCP autorisés.
+- Activer ou désactiver le chiffrement ne convertit aucune réunion antérieure. Évite de réinstaller une ancienne version pour ouvrir une archive protégée.
+
+ La recherche **Sens FR / EN** conserve séparément un index chiffré pour le compte Windows. Cet index se met à jour lors des recherches. Pour le supprimer, ouvrir **Recherche → Accès MCP → Vider l’index**. Voir le [guide du connecteur](MCP.md).
 
 Ne pas déplacer les fichiers de travail pendant la capture ou la transcription. La première installation du moteur nécessite ses dépendances et modèles. Le mode local ne requiert aucun compte en ligne et ne fait aucun appel réseau. Seul le partage distant facultatif ouvre une connexion. Les outils de compilation et Python ne sont pas nécessaires pour exécuter l’application.
 

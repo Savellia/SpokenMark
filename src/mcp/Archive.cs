@@ -81,7 +81,7 @@ sealed class Meeting {
  public string Read(string f,int max=16777216){
   Allowed();
   if(!Has(f))return "";
-  using(var fs=File.Open(Path.Combine(dir,f),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+  using(var fs=MeetingVault.Open(Path.Combine(dir,f))){
    if(fs.Length>max)throw new Problem("Fichier local trop volumineux.");
    using(var reader=new StreamReader(fs,Encoding.UTF8,true))return reader.ReadToEnd();
   }
@@ -181,8 +181,7 @@ sealed class Meeting {
   Allowed();
   var note=new {note_id=Guid.NewGuid().ToString("N"),created_utc=DateTime.UtcNow.ToString("o"),position_ms=ms,text=value};
   string path=Path.Combine(dir,"mcp-note-"+note.note_id+".json");
-  using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-  using(var w=new StreamWriter(f,new UTF8Encoding(false)))w.Write(Json.Write(note));
+  MeetingVault.WriteText(path,Json.Write(note),false);
   return note;
  }
  public IEnumerable<object> Notes(){

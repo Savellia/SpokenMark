@@ -13,12 +13,12 @@ if($Stage){$out="work\mcp\stage";New-Item $out -Type Directory -Force|Out-Null}
 if($Tests){$out="work\mcp\testbin";New-Item $out -Type Directory -Force|Out-Null}
 $flags=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Web.Extensions.dll','/r:System.Security.dll')
 if($Tests){$flags+='/define:TEST'}
-& $compiler /deterministic+ "/pathmap:$pwd=." @flags /target:exe "/out:$out\SpokenMark-MCP.exe" work\Version.cs work\UserData.cs $src\Archive.cs $src\Server.cs $src\Tools.cs $src\FullText.cs $src\Semantic.cs $src\Index.cs
+& $compiler /deterministic+ "/pathmap:$pwd=." @flags /target:exe "/out:$out\SpokenMark-MCP.exe" work\Version.cs work\UserData.cs work\MeetingVault.cs $src\Archive.cs $src\Server.cs $src\Tools.cs $src\FullText.cs $src\Semantic.cs $src\Index.cs
 if($LASTEXITCODE){throw 'Serveur'}
 if(Test-Path "$src\Panel.cs"){
  $c="work\core\lib\netstandard2.0\NAudio.Core.dll"
  $w="work\wasapi\lib\netstandard2.0\NAudio.Wasapi.dll"
- & $compiler /deterministic+ "/pathmap:$pwd=." @flags /target:winexe /win32icon:work\SpokenMark.ico /resource:work\SpokenMark.ico,SpokenMark.ico "/out:$out\SpokenMark-Search.exe" /r:$f\netstandard.dll /r:$c /r:$w "/resource:$c,NAudio.Core" "/resource:$w,NAudio.Wasapi" /resource:work\License.txt,NAudio.License work\Version.cs work\UserData.cs work\Ui.cs $src\Panel.cs $src\Remote.cs $src\Archive.cs $src\Index.cs work\AudioFiles.cs
+ & $compiler /deterministic+ "/pathmap:$pwd=." @flags /target:winexe /win32icon:work\SpokenMark.ico /resource:work\SpokenMark.ico,SpokenMark.ico "/out:$out\SpokenMark-Search.exe" /r:$f\netstandard.dll /r:$c /r:$w "/resource:$c,NAudio.Core" "/resource:$w,NAudio.Wasapi" /resource:work\License.txt,NAudio.License work\Version.cs work\UserData.cs work\MeetingVault.cs work\Ui.cs $src\Panel.cs $src\Remote.cs $src\Archive.cs $src\Index.cs work\AudioFiles.cs
  if($LASTEXITCODE){throw 'Client'}
 }
 if($Vectors){

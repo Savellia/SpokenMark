@@ -104,7 +104,7 @@ class Client:IDisposable {
   writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
   reader=new StreamReader(proc.StandardOutput.BaseStream,Encoding.UTF8);
   try{
-   Rpc("initialize",new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="SpokenMark Windows",version="0.1.0"}});
+   Rpc("initialize",new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="SpokenMark Windows",version="0.2.0"}});
    writer.WriteLine(Json.Write(new{jsonrpc="2.0",method="notifications/initialized"}));
   }catch{Dispose();throw;}
  }
@@ -145,6 +145,7 @@ class Window:SpokenForm {
  protected static string At(int ms){return TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss\.fff");}
 }
 public static class SpokenSearch {
+ public static bool DropIndex(string id){return IndexFiles.Drop(id);}
  public static Form CreateView(){
   var f=new Desk(true);f.TopLevel=false;f.FormBorderStyle=FormBorderStyle.None;f.MinimumSize=Size.Empty;f.Dock=DockStyle.Fill;
   return f;
@@ -436,7 +437,7 @@ class Player:Window{
 #if TEST
  public int ShownPosition{get{return slider.Value;}}
 #endif
- WaveStream src;WasapiOut device;string tmp;
+ WaveStream src;WasapiOut device;string tmp;Stream backing;
  TrackBar slider;Label position;Button toggle;Timer tick=new Timer();
  bool dragging;
  public Player(Meeting meeting,int ms){
@@ -446,9 +447,7 @@ class Player:Window{
   Ui.Mark(this,22,16,32);
   Title(When(meeting.id),66,14,476,36,13);
   try{
-   if(file.EndsWith(".flac")){
-    try{src=new MediaFoundationReader(file);}catch{tmp=AudioFiles.Unpack(file);src=new WaveFileReader(tmp);}
-   }else src=new WaveFileReader(file);
+   src=AudioFiles.Play(file,out tmp,out backing);
    int max=(int)src.TotalTime.TotalMilliseconds;
    if(max<=0)throw new Problem("Enregistrement vide.");
    if(ms>=max)throw new ArgumentOutOfRangeException("ms");
@@ -482,6 +481,7 @@ class Player:Window{
  void Clean(){
   tick.Dispose();
   if(device!=null)device.Dispose();if(src!=null)src.Dispose();
+  if(backing!=null)backing.Dispose();
   if(tmp!=null){try{File.Delete(tmp);}catch{}}
  }
  protected override void OnFormClosed(FormClosedEventArgs e){Clean();base.OnFormClosed(e);}

@@ -1,69 +1,140 @@
-"""Check the exact source inventory. Never print captured data or a matching value."""
-import argparse, re, subprocess, sys, io
+"""Verify committed, staged and working sources. Export only a reviewed Git tree."""
+import argparse
+import hashlib
+import io
 from pathlib import Path
-ROOT = Path(__file__).resolve().parents[1]
-RULES = [
-    rb"(?i)(?:[A-Z]:[\\/]+Users[\\/]+|/(?:Users|home)/)[\w.-]+[\\/]",
-    rb"(?i)https?://(?:spokenmark|echolocal)-[a-f0-9]{16}\.[a-z0-9-]+\.workers\.dev",
-    rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----",
-    rb"(?i)\b(?:gh[pousr]_|github_pat_|sk-proj-|AKIA|xox[bp]-)[a-z0-9_-]{16,}",
-    rb'(?i)(?:client_secret|access_token|refresh_token|password|api_key)["\x27]?\s*[:=]\s*["\x27][a-z0-9._+/=-]{24,}',
-    rb"(?i)\b(?:teams|meet)_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\d{3}\b",
-]
-FIXTURES = {
-    b'Meet_2026-12-19_10-20-30-333',
-    b'Meet_2026-12-22_08-15-00-000',
-    b'Teams_2026-12-18_09-10-11-222',
-    b'Teams_2026-12-19_09-09-10-011',
-}
-ALLOW = re.compile(r"(?:LICENSE|\.git(?:ignore|attributes)|[A-Z_]+\.md|dependencies\.lock\.json|"
-    r"\.github/(?:workflows/[\w-]+\.yml|ISSUE_TEMPLATE/[\w-]+\.(?:md|yml)|pull_request_template\.md)|"
-    r"artwork/(?:mark-(?:44|50|150|256|512)\.png|spokenmark\.svg)|docs/(?:[\w-]+\.md|images/[\w-]+\.png)|"
-    r"licenses/(?:[\w.-]+\.txt|FLAC-COPYING\.(?:GPL|Xiph|LGPL|FDL))|packaging/AppxManifest\.xml|"
-    r"(?:src|scripts|tests)/(?:mcp/|mcp/minilm/|remote/|remote/stage/)?"
-    r"(?:[\w-]+\.(?:py|cs|ps1|cpp|cmd|cjs|mjs|patch)|(?:LICENSE-[\w-]+|License|accelerator)\.txt|setup-lock\.json|SpokenMark\.ico))")
-def git(*args):
-    return subprocess.check_output(['git', *args], cwd=ROOT)
+import subprocess
+import sys
+import zipfile
+
+from privacy import (LIST, ROOT, LIMIT, Rejected, canonical, digest, parse_list, read_file,
+                     require, scan_text, validate_path, verify)
+
+# Initial source tree, reviewed before the per-file release manifest was introduced.
+INITIAL = '932e03309795af34bc7ebedc2023fa2bc1e66ebe'
+
+def git(*args, data=b''):
+    return subprocess.check_output(['git', '--no-replace-objects', *args], input=data,
+                                   cwd=ROOT, stderr=subprocess.DEVNULL)
+
+def git_files(tree=None):
+    if tree:
+        rows = git('ls-tree','-rlz',tree)
+    else:
+        rows = git('ls-files','-s','-z')
+    entries = {}
+    for row in rows.strip(b'\0').split(b'\0'):
+        metadata, raw = row.split(b'\t',1)
+        fields = metadata.split()
+        name = raw.decode('utf8')
+        validate_path(name)
+        require(fields[0] == b'100644' and name not in entries, 'link, executable or unresolved merge')
+        if tree:
+            require(fields[1] == b'blob' and int(fields[3]) <= LIMIT, 'unexpected object or file size')
+        else:
+            require(fields[2] == b'0', 'unmerged index')
+        entries[name] = fields[2 if tree else 1]
+    require(len(entries) <= 512, 'unexpected inventory size')
+    ids = b''.join(oid + b'\n' for oid in entries.values())
+    if not tree:
+        sizes = git('cat-file','--batch-check=%(objectsize)',data=ids).splitlines()
+        require(all(int(size) <= LIMIT for size in sizes), 'oversized staged file')
+    objects = io.BytesIO(git('cat-file','--batch',data=ids))
+    result = {}
+    for name, oid in entries.items():
+        key, kind, size = objects.readline().split()
+        require(key == oid and kind == b'blob', 'invalid Git object')
+        result[name] = objects.read(int(size))
+        require(objects.read(1) == b'\n', 'invalid Git batch')
+    return result
+
+def history():
+    require(git('rev-parse','--is-shallow-repository').strip() == b'false', 'full history required')
+    refs = git('for-each-ref','--format=%(objecttype) %(refname)').decode().splitlines()
+    for ref in refs:
+        require(ref.startswith('commit ') and not scan_text(ref), 'review ref metadata or annotated tag')
+    commits = git('rev-list','--all','HEAD').decode().splitlines()
+    seen = set()
+    for revision in commits:
+        commit = git('cat-file','commit',revision).decode('utf8')
+        require(not scan_text(commit), 'review the author, committer or message of a commit')
+        tree = commit.splitlines()[0].split()[1]
+        if tree not in seen and tree != INITIAL:
+            verify(git_files(tree))
+        seen.add(tree)
+    print(len(commits), 'commits checked, including identities and messages')
+
+def render(files):
+    verify(files)
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, 'w') as archive:
+        for name in sorted(files):
+            content = canonical(name,files[name])
+            if name.endswith('.cmd'):
+                content = content.replace(b'\n',b'\r\n')
+            entry = zipfile.ZipInfo('SpokenMark/'+name, (1980,1,1,0,0,0))
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            # Stored entries keep the exact archive independent of zlib versions.
+            archive.writestr(entry, content)
+    return result.getvalue()
+
+def verify_zip(blob, files):
+    require(blob == render(files), 'archive differs from approved content, names or metadata')
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        require(not archive.comment and archive.testzip() is None, 'invalid archive')
+        require(len(archive.infolist()) == len(files), 'unexpected ZIP inventory')
+        for item in archive.infolist():
+            require(not item.extra and not item.comment, 'unexpected ZIP metadata')
+            name = item.filename.removeprefix('SpokenMark/')
+            require(canonical(name,archive.read(item)) == canonical(name,files[name]), 'ZIP content mismatch')
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--staged', action='store_true', help='Check staged blobs instead of working files')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--staged', action='store_true')
+    parser.add_argument('--history', action='store_true')
+    parser.add_argument('--export', type=Path, help='Create a fresh ZIP and checksum from a clean HEAD')
+    parser.add_argument('--archive', type=Path, help='Verify released ZIP against the current commit')
+    parser.add_argument('--hash', dest='file', help='Print the review hash of one inspected source file')
     args = parser.parse_args()
-    files = git('ls-files', '-z', '--cached').decode().strip('\0').split('\0')
-    issues = 0
-    staged = {}
-    if args.staged:
-        # Use the index, including file modes, without running a process per file.
-        rows = git('ls-files', '-s', '-z').decode().rstrip('\0').split('\0')
-        entries = [row.split('\t',1) for row in rows]
-        if any(not entry.startswith(('100644 ', '100755 ')) for entry,_ in entries):
-            print('Source tree may contain only regular files')
-            return 1
-        ids = ''.join(entry.split()[1]+'\n' for entry,_ in entries)
-        blobs = io.BytesIO(subprocess.check_output(['git','cat-file','--batch'],cwd=ROOT,input=ids.encode()))
-        for _, name in entries:
-            size = int(blobs.readline().split()[-1])
-            staged[name] = blobs.read(size)
-            if blobs.read(1) != b'\n': raise ValueError('Invalid Git object')
-    for name in files:
-        p = ROOT / name
-        if not ALLOW.fullmatch(name) or p.is_symlink() or not p.resolve().is_relative_to(ROOT):
-            print('Unexpected path or link in source inventory')
-            issues += 1
-            continue
-        data = staged[name] if args.staged else p.read_bytes()
-        if len(data)>4_000_000 or (b'\0' in data and p.suffix not in ('.png','.ico')):
-            print('Unexpected size or binary:', name)
-            issues += 1
-        for i, pattern in enumerate(RULES):
-            if i==5 and (name=='scripts/audit.py' or 'test' in name.lower() or name.startswith(('src/mcp/','src/remote/'))):
-                # Allow only the specific identifiers used by reproducible fixtures.
-                matches = re.findall(pattern, data)
-                if all(value in FIXTURES for value in matches):
-                    continue
-            if re.search(pattern,data) or re.search(pattern,data.replace(b'\0',b'')):
-                print('Review rule',i+1,'in',name)
-                issues += 1
-    print(len(files),'tracked files,', issues, 'issues')
-    return int(issues != 0)
+    require(sum(bool(v) for v in (args.file,args.staged,args.export,args.archive)) <= 1, 'select one source mode')
+    if args.file:
+        print(digest(args.file,read_file(ROOT,args.file)))
+        return
+    if args.history or args.export:
+        history()
+    files = git_files('HEAD' if args.archive or args.export else None)
+    verify(files)
+    if not args.staged and not args.archive:
+        work = {name:read_file(ROOT,name) for name in files}
+        verify(work)
+        require(all(canonical(n,b)==canonical(n,work[n]) for n,b in files.items()), 'unstaged changes')
+    if args.export:
+        require(not git('status','--porcelain','--untracked-files=all'), 'clean source checkout required')
+        dest = args.export
+        sidecar = Path(str(dest)+'.sha256')
+        require(dest.name == 'SpokenMark-sources.zip' and not dest.exists() and not sidecar.exists(),
+                'use a fresh directory and the name SpokenMark-sources.zip')
+        blob = render(files)
+        verify_zip(blob,files)
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with dest.open('xb') as f:
+            f.write(blob)
+        verify_zip(dest.read_bytes(),files)
+        with sidecar.open('x',encoding='ascii',newline='\n') as f:
+            f.write(hashlib.sha256(blob).hexdigest()+'  '+dest.name+'\n')
+    if args.archive:
+        require(args.archive.stat().st_size == len(render(files)), 'unexpected archive size')
+        blob = args.archive.read_bytes()
+        verify_zip(blob,files)
+        expected = hashlib.sha256(blob).hexdigest()+'  '+args.archive.name
+        require(Path(str(args.archive)+'.sha256').read_text('ascii').strip() == expected, 'checksum mismatch')
+    print(len(files),'reviewed files, no policy violations')
+
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        main()
+    except Rejected as exc:
+        sys.exit('Source check failed: '+str(exc))
+    except (OSError,ValueError,KeyError,subprocess.CalledProcessError,zipfile.BadZipFile):
+        sys.exit('Source check failed. Verify the checkout, Git objects and local files.')

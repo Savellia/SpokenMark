@@ -13,6 +13,10 @@ if($BaseUrl -and (!$CertificateThumbprint -or $BaseUrl.Scheme -ne 'https' -or $B
 }
 if(!(Test-Path "$out\Whisper\ggml-large-v3-turbo.bin")){throw 'Build the full application first.'}
 if(!(Test-Path "$build\inventory.json")){throw 'Missing build inventory.'}
+if(!(Test-Path -LiteralPath "$build\release.sha256") -or (Get-Content "$build\release.sha256" -Raw) -ne (Get-FileHash "$root\scripts\public-files.txt").Hash){
+ throw 'Run a fresh standard build with --release from the reviewed checkout.'
+}
+if((Test-Path -LiteralPath $Destination) -and (Get-ChildItem -LiteralPath $Destination -Force|Select-Object -First 1)){throw 'Use an empty destination.'}
 $dist=(New-Item -ItemType Directory -Force $Destination).FullName
 $sdk=Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe"|Sort-Object FullName -Descending|Select-Object -First 1
 if(!$sdk){throw 'Windows SDK with MakeAppx is required.'}
@@ -32,10 +36,19 @@ $mapping=@('[Files]', ('"{0}\AppxManifest.xml" "AppxManifest.xml"' -f $build),
  ('"{0}\SpokenMark-Startup.exe" "SpokenMark-Startup.exe"' -f $build))
 foreach($size in 44,50,150){$mapping+=('"{0}\artwork\mark-{1}.png" "Assets\mark-{1}.png"' -f $root,$size)}
 $inventory=Get-Content "$build\inventory.json" -Raw | ConvertFrom-Json -AsHashtable
+$allowed=@(Get-Content -LiteralPath "$root\packaging\portable-files.txt")
+if($inventory.Count -ne $allowed.Count -or (Compare-Object -ReferenceObject $allowed -DifferenceObject @($inventory.Keys) -CaseSensitive)){
+ throw 'Inventory differs from the reviewed standard distribution.'
+}
 foreach($name in $inventory.Keys){
  if($name -eq 'SpokenMark-Install.exe'){continue}
  if($name -notmatch '^[a-zA-Z0-9_./-]+$' -or $name -match '\.\.|^/|\.mcp\.json$|\.(wav|flac|mp3|log|dat|pfx|key)$'){throw 'Unexpected file'}
  $file=Get-Item -LiteralPath (Join-Path $out $name)
+ $parent=$file.Directory
+ while($parent -and $parent.FullName.StartsWith($out,[StringComparison]::OrdinalIgnoreCase)){
+   if($parent.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected package directory'}
+   $parent=$parent.Parent
+ }
  if(($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash $file.FullName).Hash -ne $inventory[$name]){throw 'Build output changed. Rebuild before packaging.'}
  $mapping+=('"{0}" "{1}"' -f $file.FullName,$name.Replace('/','\'))
 }

@@ -18,3 +18,9 @@ Send the version, Windows build, affected component, expected behavior, actual b
 ## Release gate
 
 Review third-party notices, source provenance and current dependency advisories. Verify the source inventory, clean Windows build, synthetic permission tests, signed package and update path on a separate machine. Publish a support policy and a private report address before accepting public reports. The tests in this preview are regression checks, not an independent security assessment.
+
+## Safe distribution boundary
+
+A portable installation can contain absolute machine paths in its generated MCP configuration and in native diagnostics. Never zip an installation directory. The offline source export in [CONTRIBUTING.md](CONTRIBUTING.md) rebuilds the source archive from a reviewed commit. Standard packages require a separate allowlist in **packaging/portable-files.txt**. Accelerated builds are intended for personal use until they have an independent reproducible build and privacy audit.
+
+Source checks combine exact content hashes, checks for common personal data and credential formats, and a manual image and license review. They do not classify every name, proprietary statement, arbitrary binary payload, or encoded secret. Review every proposed change to both the inventory and the checks. The SHA-256 sidecar detects accidental changes. Supply authenticated signatures separately for a public release.

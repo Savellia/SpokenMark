@@ -2,6 +2,8 @@
 import argparse,hashlib,json,os,shutil,subprocess,sys,zipfile
 from pathlib import Path
 from urllib.request import urlopen
+sys.dont_write_bytecode=True
+from privacy import source_files, Rejected
 
 repo=Path(__file__).resolve().parents[1]
 dependencies=json.loads((repo/'dependencies.lock.json').read_text('utf8'))
@@ -37,7 +39,7 @@ def run(*a,here=None):
 def ps(name,*params):run('pwsh.exe','-NoProfile','-NonInteractive','-File',name,*params)
 def unzip(name,where):
     with zipfile.ZipFile(get(name)) as z:z.extractall(where)
-def acceleration():
+def acceleration(sources):
     require(sys.version_info[:2]==(3,12),'Use x64 CPython 3.12')
     unzip('whisper-src.zip',work/'src')
     src=work/'src/whisper.cpp-b5907'
@@ -50,14 +52,29 @@ def acceleration():
     os.environ['PYTHONPATH']=str(work/'accel')
     os.environ['OPENVINO_TELEMETRY_OPTOUT']='1'
     run(sys.executable,work/'encode.py')
-    for f in (repo/'licenses').glob('*third-party*'):copy(f,output/'Whisper/Fast/OpenVINO-licenses')
+    for name in sources:
+        if name.startswith('licenses/') and 'third-party' in name:
+            copy(repo/name,output/'Whisper/Fast/OpenVINO-licenses')
     copy(repo/'licenses/OpenVINO.txt',output/'Whisper/Fast/OpenVINO-licenses')
 def build():
     os.environ['PYTHONUTF8']='1'
     os.environ['PYTHONDONTWRITEBYTECODE']='1'
     require(not work.exists() and not output.exists(),'Use a new empty --build-dir for each build.')
     cache.mkdir(parents=True,exist_ok=True)
-    shutil.copytree(repo/'src',work)
+    # Snapshot explicitly reviewed inputs only. Ignored files and links must never be copied.
+    try:
+        sources=source_files(repo,strict=args.release)
+    except Rejected as exc:
+        raise SystemExit('Source review failed: '+str(exc)) from None
+    work.mkdir(parents=True)
+    for name,payload in sources.items():
+        if name.startswith('src/'):
+            target=work/name[4:]
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(payload)
+    def include(name,directory):
+        directory.mkdir(parents=True,exist_ok=True)
+        (directory/Path(name).name).write_bytes(sources[name])
     output.mkdir()
     (work/'audit').mkdir()
     for part in ('core','wasapi'):unzip(part+'.zip',work/part)
@@ -67,7 +84,9 @@ def build():
     ps('work/build.ps1')
     ps('work/install.ps1')
     ps('work/mcp/build.ps1','-Vectors')
-    for f in (work/'remote/stage').iterdir():copy(f,output/'MCP/Remote')
+    for name in sources:
+        if name.startswith('src/remote/stage/'):
+            include(name,output/'MCP/Remote')
     for name in ('node.exe','cloudflared.exe'):copy(get(name),output/'MCP/Remote')
     whisper=output/'Whisper'
     unzip('flac.zip',work/'flac')
@@ -86,19 +105,23 @@ def build():
     copy(repo/'dependencies.lock.json',output)
     copy(repo/'scripts/accelerator.txt',output/'scripts')
     copy(repo/'src/spokenmark-engine.patch',output/'src')
-    shutil.copytree(repo/'licenses',output/'licenses')
+    for name in sources:
+        if name.startswith('licenses/'):
+            include(name,output/'licenses')
     copy(work/'License.txt',output/'licenses/NAudio')
     copy(repo/'docs/Mode-emploi.md',output/'docs')
     copy(repo/'docs/MCP.md',output/'docs')
     for name in ('README.md','SECURITY.md','CONTRIBUTING.md','docs/relay-fr.md','docs/hosting.md','docs/updates.md'):
         if (repo/name).exists():copy(repo/name,output/Path(name).parent)
-    if (repo/'docs/images').is_dir():shutil.copytree(repo/'docs/images',output/'docs/images')
+    for name in sources:
+        if name.startswith('docs/images/'):
+            include(name,output/'docs/images')
     if not args.test_only:
         unzip('whisper.zip',work/'whisper')
         for f in (work/'whisper/Release').glob('*'):
             if f.suffix=='.dll' or f.name=='whisper-cli.exe':copy(f,whisper)
         for name in (model,'vad.bin'):copy(get(name),whisper)
-        if args.accelerated:acceleration()
+        if args.accelerated:acceleration(sources)
     if args.tests:
         ps('work/mcp/build.ps1','-Tests')
         test=work/'mcp/testbin'
@@ -107,18 +130,25 @@ def build():
         run(sys.executable,work/'mcp/tests.py')
     inventory = {p.relative_to(output).as_posix():digest(p)
                  for p in sorted(output.rglob('*')) if p.is_file()}
+    if args.release:
+        expected=sources['packaging/portable-files.txt'].decode('ascii').splitlines()
+        require(sorted(inventory)==expected,'Unexpected release payload')
+        require(source_files(repo)==sources,'Source changed during build')
+        (root/'release.sha256').write_text(digest(repo/'scripts/public-files.txt'),encoding='ascii')
     (root/'inventory.json').write_text(json.dumps(inventory,indent=2),encoding='utf8')
     print('Build complete:',output)
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--cache',type=Path,default=repo/'.cache')
     parser.add_argument('--build-dir',type=Path,default=repo/'build')
+    parser.add_argument('--release',action='store_true',help='Require reviewed sources and a standard distribution')
     parser.add_argument('--offline',action='store_true')
     parser.add_argument('--tests',action='store_true')
     parser.add_argument('--test-only',action='store_true',help='Omit the speech engine and large weights')
     parser.add_argument('--accelerated',action='store_true')
     args=parser.parse_args()
     require(not(args.accelerated and args.test_only),'Select either --accelerated or --test-only')
+    require(not args.release or not(args.accelerated or args.test_only),'Release packages require the standard full build')
     root=args.build_dir.resolve();cache=args.cache.resolve()
     work=root/'work';output=root/'outputs'
     build()

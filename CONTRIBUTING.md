@@ -40,5 +40,23 @@ To test the fixed relay locally, create an isolated npm folder. Copy **src/remot
 - Keep changes small. Include a regression test for behavior changes. Check idle memory, capture continuity, French and English text and manual versus automatic sharing when relevant.
 - Update the French user guide and English build notes as appropriate. Do not rename protocol markers used by past profiles without a migration test.
 - For dependency updates, independently check the source, license and hash, then update the lock and notices. No binaries, recordings, logs, local endpoints, keys or client configuration belong in version control.
-- Run `git diff --cached --check` and `python scripts/audit.py --staged`. Inspect the full staged file list and review every image manually. The scanner is a safeguard with known limits.
+- Run `python tests/privacy_test.py`, `git diff --cached --check` and `python scripts/audit.py --staged`. Inspect the full staged file list and review every image manually. The scanner is a safeguard with known limits.
 - Contributions to original code are under the [MIT license](LICENSE). See [private reporting](SECURITY.md) for sensitive findings and [packaging](docs/updates.md) for release instructions.
+
+## Review before making sources public
+
+Only the directory containing this guide is the repository. Never share the parent installation directory, a personal build, a profile, a Git database or the local working folder. A custom build can embed absolute paths. The verified source ZIP contains only approved files from the current commit. It has no author fields, original timestamps or Git history.
+
+The release inventory in **scripts/public-files.txt** records a SHA-256 digest and a relative path for every approved input except itself. Text uses LF for hashing. Images use raw bytes. Preserve copyright and contact details required by upstream notices. When a file changes, inspect its complete diff, including metadata and any images. Obtain its new checksum with `python scripts/audit.py --hash README.md` using the reviewed path. Update that single inventory entry by hand, keeping the entries sorted by path. Review any new path or packaging change separately. The manifest is a review record. A contributor who edits both a file and its hash still needs independent review.
+
+From the project directory, run the staged check before committing. For a release, use a full checkout with a clean working tree. A new export directory avoids overwriting a previous candidate.
+
+```powershell
+python scripts/audit.py --staged
+python tests/privacy_test.py
+python scripts/audit.py --history
+python scripts/audit.py --export dist/SpokenMark-sources.zip
+python scripts/audit.py --archive dist/SpokenMark-sources.zip
+```
+
+The history check examines reachable commits and identity metadata. The first, manually reviewed tree predates the manifest. New trees need their own matching inventory. Use a public or anonymous commit identity suitable for the project. Annotated tags require separate review. The workflow only runs after a Git transfer and cannot prevent a first disclosure. Review the exact files and commit metadata locally before any transfer. The commands above perform no upload.

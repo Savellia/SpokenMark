@@ -1,5 +1,13 @@
 # SpokenMark • Windows x64
 
+**Rejoins la réunion. SpokenMark s’occupe de l’enregistrement.**
+
+Active l’enregistrement automatique une seule fois, puis rejoins tes appels Teams ou Google Meet comme d’habitude. SpokenMark reste dans la barre système de Windows. Il lance l’enregistrement dès qu’il détecte l’appel et l’arrête à la fin. **Tu n’as plus à cliquer sur « Enregistrer » à chaque réunion.**
+
+*« On avait dit jeudi ou vendredi ? »* Appuie sur **Ctrl + K**, choisis **Sens FR / EN**, cherche *date de lancement* et réécoute le moment où l’équipe a tranché. La transcription et la recherche fonctionnent sur ton PC, en français et en anglais, même si tu passes d’une langue à l’autre.
+
+## Premiers pas
+
 Ouvre **SpokenMark.exe** ou clique sur l’icône dans la barre système. La croix masque la fenêtre et laisse la détection active. Pour arrêter le moniteur, choisis **Quitter SpokenMark** dans le menu de l’icône. Une transcription déjà lancée peut continuer.
 
 | Vue | Pour quoi faire | Raccourci |

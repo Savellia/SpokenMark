@@ -2,7 +2,13 @@
 
 # SpokenMark
 
-A Windows tray app that records Teams and Google Meet, transcribes meetings on your computer, and finds the moment a decision was made. Ask in French, find the answer in English, then play the surrounding audio.
+**Just join the call. SpokenMark hits Record.**
+
+Turn on **Automatic recording** once, then join Microsoft Teams or Google Meet as usual. SpokenMark runs in the Windows system tray. It starts recording when it detects your call and stops when the call ends. **No extra clicks per meeting.**
+
+*“Did we agree on Thursday or Friday?”* Press **Ctrl+K**, choose **Meaning FR / EN**, search for *launch date* and replay the moment your team decided. SpokenMark transcribes and searches in English and French right on your PC, even when the conversation switches languages.
+
+**Free and open source** · **No meeting bot** · **No browser extension** · **No transcription fees**
 
 [Guide en français](docs/Mode-emploi.md) · [MCP guide](docs/MCP.md) · [Build and test](CONTRIBUTING.md) · [Privacy and security](SECURITY.md)
 
@@ -16,7 +22,7 @@ In the Windows app, open **Settings → About** or select **About SpokenMark** f
 
 ## Installation
 
-This is a local preview. There is no public release or download server yet. Build it from source using the [Windows build instructions](CONTRIBUTING.md).
+This preview is available as source code. [Build SpokenMark for Windows](CONTRIBUTING.md#build-on-windows) to get started.
 
 1. Keep the entire build output together in a folder you control. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply.
 2. Run **SpokenMark-Install.exe** to add Start menu and sign-in shortcuts for this Windows account. The installer uses the current folder in place. For a portable launch, open **SpokenMark.exe** directly.
@@ -27,7 +33,7 @@ Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Window
 
 ## Try it in three steps
 
-**Record.** Join a call or start a manual recording. Check **Participants** and **My microphone**. **Mix** combines both tracks. **Participants** is a group channel. The app does not identify individual speakers.
+**Record.** Get everyone’s permission before the call. With **Automatic recording** on, just join the meeting. To check the audio, open **Record** and watch **Participants** and **My microphone**. **Mix** combines both tracks. **Participants** is a group channel. The app does not identify individual speakers.
 
 **Read.** Open **Transcripts** to follow progress. Whisper Large v3 Turbo runs locally. French and English can alternate. Short switches, overlapping voices, names and accents can produce errors. Verify important passages against the original audio.
 

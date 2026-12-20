@@ -20,27 +20,27 @@ This is a local preview. There is no public release or download server yet. Buil
 
 1. Keep the entire build output together in a folder you control. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply.
 2. Run **SpokenMark-Install.exe** to add Start menu and sign-in shortcuts for this Windows account. The installer uses the current folder in place. For a portable launch, open **SpokenMark.exe** directly.
-3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Activer avec mon micro** or **Mode manuel**. Automatic capture waits for an explicit choice. Both switches are remembered across restarts. Muting yourself in Teams or Meet does not mute the independent microphone track. Windows microphone access is required.
-4. Open **Capture** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quitter SpokenMark**.
+3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Enable with my microphone** or **Manual mode**. Automatic capture waits for an explicit choice. Both switches are remembered across restarts. Muting yourself in Teams or Meet does not mute the independent microphone track. Windows microphone access is required.
+4. Open **Record** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quit SpokenMark**.
 
 Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Windows audio stack. Detection depends on the client and browser exposing audio sessions. When application capture stays silent, output capture may include notifications and other audio. Test a short meeting on your own setup.
 
 ## Try it in three steps
 
-**Record.** Join a call or start a manual recording. Check Participants and Mon microphone. The mix combines these tracks. Participants is a group channel. The app does not identify individual speakers.
+**Record.** Join a call or start a manual recording. Check **Participants** and **My microphone**. **Mix** combines both tracks. **Participants** is a group channel. The app does not identify individual speakers.
 
-**Read.** Open Transcriptions to follow progress. Whisper Large v3 Turbo runs locally. French and English can alternate. Short switches, overlapping voices, names and accents can produce errors. Verify important passages against the original audio.
+**Read.** Open **Transcripts** to follow progress. Whisper Large v3 Turbo runs locally. French and English can alternate. Short switches, overlapping voices, names and accents can produce errors. Verify important passages against the original audio.
 
-**Find.** Press Ctrl+K, select Sens FR / EN and try “Qui va envoyer la facture ?”. In the sample below, the first match is “I will forward the new invoice tomorrow.” Open the result to see context and play the passage. All screenshots use synthetic data.
+**Find.** Press **Ctrl+K**, select **Meaning FR / EN** and search for “Who will send the invoice?” The first match below is “I will forward the new invoice tomorrow.” Open the result to see the context and play the passage. All screenshots use synthetic data.
 
-![A French query matching an English transcript](docs/images/Apercu-MCP.png)
+![Search results for “Who will send the invoice?” with the matching passage selected](docs/images/Apercu-MCP.png)
 
 ## Where data goes
 
-- Capture, transcription and search work offline after installation. By default meetings are kept indefinitely. In **Réglages → Confidentialité locale**, opt into Windows user encryption for future recordings, transcripts and notes, or a separately confirmed Recycle Bin schedule. Processing and recovery files can be temporarily readable. Previously recorded meetings are left alone. The semantic index is encrypted for the Windows user. It is built on demand.
+- Capture, transcription and search work offline after installation. By default meetings are kept indefinitely. In **Settings → Local privacy**, opt into Windows user encryption for future recordings, transcripts and notes, or a separately confirmed Recycle Bin schedule. Processing and recovery files can be temporarily readable. Previously recorded meetings are left alone. The semantic index is encrypted for the Windows user. It is built on demand.
 - New profiles use `%LOCALAPPDATA%\SpokenMark`. Upgrades reuse the existing EchoLocal profile when no new profile exists. This preserves recordings, exclusions and pairing. Existing relay addresses can retain their old name.
-- **Local MCP** uses `SpokenMark-MCP.exe --stdio`. The installer creates `spokenmark.mcp.json` in the profile. A connected client can forward retrieved text to its own provider. Review exclusions in **Recherche → Accès MCP**.
-- **Remote MCP is optional.** An authorized client can request text and metadata from the enabled meetings. Automatic sharing includes future completed transcripts, except exclusions. Closing the window keeps sharing active. Use **Arrêter le partage** to disable automatic reconnection and **Révoquer les accès** to revoke pairings. [Self-hosting](docs/hosting.md) is available as an alternative to the managed relay.
+- **Local MCP** uses `SpokenMark-MCP.exe --stdio`. The installer creates `spokenmark.mcp.json` in the profile. A connected client can forward retrieved text to its own provider. Review exclusions in **Search → MCP access**.
+- **Remote MCP is optional.** An authorized client can request text and metadata from the enabled meetings. Automatic sharing includes future completed transcripts, except exclusions. Closing the window keeps sharing active. Use **Stop sharing** to disable automatic reconnection and **Revoke access** to revoke pairings. [Self-hosting](docs/hosting.md) is available as an alternative to the managed relay.
 
 ## Maintenance
 

@@ -44,24 +44,17 @@ static class AudioFiles {
   }
   catch{if(File.Exists(dest))File.Delete(dest);throw;}
  }
- public static WaveStream Play(string path,out string temp,out Stream backing){
-  temp=null;backing=null;
-  bool flac=path.EndsWith(".flac",StringComparison.OrdinalIgnoreCase);
-  if(!MeetingVault.Encrypted(path)){
-   if(!flac)return new WaveFileReader(path);
-   try{return new MediaFoundationReader(path);}catch{}
-  }else{
-   backing=MeetingVault.Open(path);
-   try{
-    if(!flac)return new WaveFileReader(backing);
-    return new StreamMediaFoundationReader(backing,new MediaFoundationReader.MediaFoundationReaderSettings());
-   }catch{backing.Dispose();backing=null;if(!flac)throw;}
-  }
-  temp=Unpack(path);
+ public static WaveStream Play(string path,out Stream backing){
+  backing=MeetingVault.Open(path);
   try{
-   backing=new FileStream(temp,FileMode.Open,FileAccess.Read,FileShare.None,65536,FileOptions.DeleteOnClose);
+   if(path.EndsWith(".flac",StringComparison.OrdinalIgnoreCase))return new FlacWaveStream(backing);
    return new WaveFileReader(backing);
-  }catch{if(backing!=null)backing.Dispose();if(File.Exists(temp))File.Delete(temp);throw;}
+  }catch{backing.Dispose();backing=null;throw;}
+ }
+ public static void SeekMs(WaveStream stream,int ms){
+  var format=stream.WaveFormat;
+  long sample=(long)Math.Max(0,ms)*format.SampleRate/1000;
+  stream.Position=Math.Min(sample*format.BlockAlign,stream.Length);
  }
  static string HashPcm(string f){
   using(var r=new WaveFileReader(f))using(var sha=SHA256.Create()){

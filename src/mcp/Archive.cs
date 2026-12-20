@@ -131,7 +131,7 @@ sealed class Meeting {
  static int Ms(string raw){
   TimeSpan ts;
   if(!TimeSpan.TryParseExact(raw.Replace(',','.'),new[]{@"hh\:mm\:ss\.fff",@"hh\:mm\:ss"},CultureInfo.InvariantCulture,out ts))throw new Problem("Horodatage invalide.");
-  return (int)ts.TotalMilliseconds;
+  return (int)(ts.Ticks/TimeSpan.TicksPerMillisecond);
  }
  static Segment Line(string raw,int start,int end,int i){
   string text=raw.Trim();var m=who.Match(text);

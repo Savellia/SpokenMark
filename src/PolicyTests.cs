@@ -19,18 +19,55 @@ static class PolicyTests {
    f.Close();
   }
  }
- static void Play(string p){
-  string temp;Stream storage;
-  using(var wave=AudioFiles.Play(p,out temp,out storage)){
-   Check(wave.TotalTime.TotalMilliseconds>=500,"Readable "+Path.GetExtension(p));
-   wave.CurrentTime=TimeSpan.FromSeconds(0.1);var buf=new byte[320];
-   Check(wave.Read(buf,0,buf.Length)==buf.Length,"Seek "+Path.GetExtension(p));
+ static void Play(string p,byte[] audio){
+  Stream storage;
+  var wave=AudioFiles.Play(p,out storage);
+  using(storage)using(wave){
+   Check(wave.Length==audio.Length,"Length "+Path.GetExtension(p));
+   var buf=new byte[12826];
+   foreach(int t in new[]{6530,300,10199,11870,32767,34001,1760,0,34996,35000,250}){
+    AudioFiles.SeekMs(wave,t);
+    int expected=Math.Min(buf.Length,audio.Length-t*32);
+    if(wave.Position!=t*32||wave.Read(buf,0,buf.Length)!=expected||wave.Position!=t*32+expected)
+     throw new Exception("Seek length at "+t);
+    for(int i=0;i<expected;i++)if(buf[i]!=audio[t*32+i])throw new Exception("Incorrect sample at "+t);
+   }
+   AudioFiles.SeekMs(wave,0);
+   int pos=0,n;
+   while((n=wave.Read(buf,0,buf.Length))>0){
+    for(int j=0;j<n;j++)if(buf[j]!=audio[pos++])throw new Exception("Continuous playback mismatch");
+   }
+   Check(pos==audio.Length,"Exact PCM and 11 seeks "+Path.GetExtension(p)+(MeetingVault.Encrypted(p)?" protected":" plain"));
   }
-  if(storage!=null)storage.Dispose();
-  Check(temp==null||!File.Exists(temp),"Playback cleanup");
+  Check(!Directory.EnumerateFiles(Path.GetDirectoryName(p),".lecture-*").Any(),"No clear playback temp");
+ }
+ static void Cues(){
+  string row="00:00:06   Moi   Oui.",txt="Note\n\n"+row+"\n\n"+row+"\n";
+  string srt="1\r\n00:00:06,001 --> 00:00:06,200\r\nMoi   Oui.\r\n\r\n2\r\n00:00:06,530 --> 00:00:07,111\r\nMoi   Oui.\r\n\r\n";
+  int first=txt.IndexOf("Oui"),second=txt.LastIndexOf("Oui");
+  Check(PlaybackCue.Find(txt,first+3,srt).Start==6001&&PlaybackCue.Find(txt,second,srt).Start==6530,"Legacy duplicate rows and last character");
+  Check(PlaybackCue.Find(txt,1,srt)==null&&PlaybackCue.Find(txt,first+4,srt)==null,"No jumps from headers or blank lines");
+  Check(PlaybackCue.Find(txt,first,null).Start==6000&&PlaybackCue.Find(txt,first,srt.Replace("Oui","Non")).Start==6000,"Missing and stale sidecars");
+  Check(PlaybackCue.Find("00:00:06.715   Moi   Oui.",18,srt).Start==6715&&PlaybackCue.Find("[00:00:06,745] Moi\nHello",18,null).Start==6745,"Precise draft and wrapped text");
+  string words="Moi   Bonjour. Good morning! Merci.";
+  txt="00:00:01   "+words;
+  srt="1\n00:00:01,730 --> 00:00:14,170\n"+words+"\n\n";
+  var samples=new byte[15*32000];
+  foreach(int begin in new[]{1760,6530,11870})for(int j=begin*32;j<(begin+1200)*32;j+=2)samples[j+1]=12;
+  using(var wave=new RawSourceWaveStream(new MemoryStream(samples),new WaveFormat(16000,16,1))){
+   Check(PlaybackCue.Find(txt,txt.IndexOf("Bonjour"),srt).Refine(wave)==1730&&
+         PlaybackCue.Find(txt,txt.IndexOf("morning"),srt).Refine(wave)==6470&&
+         PlaybackCue.Find(txt,txt.IndexOf("Merci"),srt).Refine(wave)==11810,"Grouped French and English sentences");
+   string single="00:00:08   Moi   Merci.";
+   var late=PlaybackCue.Find(single,18,"1\n00:00:08,190 --> 00:00:14,150\nMoi   Merci.\n");
+   Check(late.Refine(wave)==11870-60,"Quiet gap before a late phrase");
+   Array.Clear(samples,6530*32,1200*32);
+   Check(PlaybackCue.Find(txt,txt.IndexOf("Merci"),srt).Refine(wave)==1730,"Ambiguous pauses preserve subtitle time");
+  }
  }
  public static void Run(){
   Application.EnableVisualStyles();
+  Cues();
   Speech.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixtures");
   Directory.CreateDirectory(Speech.Root);
   int asked=0;
@@ -59,9 +96,11 @@ static class PolicyTests {
   string text=Path.Combine(dir,"transcript.txt");
   File.WriteAllText(text,"00:00:02   Moi   Cerise de démonstration");
   File.WriteAllText(Path.Combine(dir,"etat.txt"),"Transcription terminée");
+  byte[] audio=new byte[35*32000];new Random(73).NextBytes(audio);
   using(var writer=new WaveFileWriter(wav,new WaveFormat(16000,16,1))){
-   byte[] audio=new byte[48000];writer.Write(audio,0,audio.Length);
+   writer.Write(audio,0,audio.Length);
   }
+  Play(wav,audio);
   var future=DateTime.UtcNow.AddDays(40);
   Check(!policy.Due(dir,future),"Older untagged meetings preserved");
   policy.Save();policy=StoragePolicy.Read();policy.InitializeSession(dir);
@@ -86,15 +125,15 @@ static class PolicyTests {
   bool rejected=false;
   try{using(var r=MeetingVault.Open(large))r.CopyTo(Stream.Null);}catch(IOException){rejected=true;}
   Check(rejected,"Corruption detected");File.Delete(large);
-  Play(wav);
+  Play(wav,audio);
   using(var clear=MeetingVault.Open(wav))using(var dest=File.Create("original.wav"))clear.CopyTo(dest);
   File.Copy("original.wav",wav,true);
   File.WriteAllText(Path.Combine(dir,"capture.flac.tmp"),"SpokenMark-3:"+Path.GetFileName(dir));
-  AudioFiles.Archive(dir);MeetingVault.Finish(dir);
+  AudioFiles.Archive(dir);Play(flac,audio);MeetingVault.Finish(dir);
   Check(MeetingVault.Encrypted(flac),"FLAC encrypted");
-  Play(flac);
+  Play(flac,audio);
   string decoded=AudioFiles.Unpack(flac);
-  using(var r=new WaveFileReader(decoded))Check(r.Length==48000,"Retranscription of protected FLAC");
+  using(var r=new WaveFileReader(decoded))Check(r.Length==audio.Length,"Retranscription of protected FLAC");
   File.Delete(decoded);
   Speech.Save(text,"00:00:01   Moi   Cerise de démonstration");
   Check(MeetingVault.ReadText(text).Contains("Cerise")&&MeetingVault.Encrypted(text),"Protected replacement");

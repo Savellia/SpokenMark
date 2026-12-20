@@ -97,22 +97,32 @@ class Library:UserControl {
  string current="",loaded="";bool rendering;
  System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
  public Action<int> CountChanged;
- WasapiOut player;WaveStream source;string tempAudio;Stream backing;
+ WasapiOut player;WaveStream source;Stream backing;
  void StopPlayback(){
   if(player!=null){var prior=player;player=null;prior.Stop();prior.Dispose();}
   if(source!=null){source.Dispose();source=null;}
   if(backing!=null){backing.Dispose();backing=null;}
-  if(tempAudio!=null){try{File.Delete(tempAudio);}catch{}tempAudio=null;}
   play.Text="Écouter";
  }
- void Listen(int second){
+ bool draftDisplayed;
+ void ListenAt(int index){
+  string subtitles=null;
+  if(!draftDisplayed){
+   string path=Path.Combine(current,"transcript.srt");
+   try{if(File.Exists(path))subtitles=MeetingVault.ReadText(path);}
+   catch(Exception e)when(e is IOException||e is UnauthorizedAccessException||e is InvalidDataException){}
+  }
+  var cue=PlaybackCue.Find(body.Text,index,subtitles);
+  if(cue!=null)Listen(cue.Resolve(current));
+ }
+ void Listen(int ms){
   try{
    if(current==""||Speech.Live(current))return;
-   if(second<0&&player!=null){if(player.PlaybackState==PlaybackState.Playing){player.Pause();play.Text="Reprendre";}else{player.Play();play.Text="Pause audio";}return;}
+   if(ms<0&&player!=null){if(player.PlaybackState==PlaybackState.Playing){player.Pause();play.Text="Reprendre";}else{player.Play();play.Text="Pause audio";}return;}
    StopPlayback();
    string p=AudioFiles.Mix(current);if(p==null)return;
-   source=AudioFiles.Play(p,out tempAudio,out backing);
-   source.CurrentTime=TimeSpan.FromSeconds(Math.Max(0,second));
+   source=AudioFiles.Play(p,out backing);
+   AudioFiles.SeekMs(source,ms);
    var active=new WasapiOut();player=active;active.Init(source);
    active.PlaybackStopped+=delegate{if(player==active&&!IsDisposed)BeginInvoke(new Action(delegate{if(player==active)StopPlayback();}));};
    active.Play();play.Text="Pause audio";
@@ -131,7 +141,7 @@ class Library:UserControl {
   Ui.Put(rail,rows,9,10,256,482,Ui.All);
   var panel=Ui.Put(this,new Sheet(),318,96,686,502,Ui.All);
   heading=Ui.Text(panel,"Choisis une réunion",18,11,410,33,12,true,Ui.LR);
-  play=Ui.Action(panel,"Écouter",544,15,124,36,()=>Listen(-1),true,Ui.RT);
+  play=Ui.Action(panel,"Écouter",544,15,124,36,()=>{if(player==null&&body.SelectionLength>0)ListenAt(body.SelectionStart);else Listen(-1);},true,Ui.RT);
   status=Ui.Text(panel,"",18,47,520,44,9.5f,false,Ui.LR);
   query.Font=Ui.Face(11);query.BorderStyle=BorderStyle.FixedSingle;
   Ui.Hint(query,"Rechercher dans cette transcription");
@@ -147,10 +157,7 @@ class Library:UserControl {
   retry=Ui.Action(panel,"Retranscrire",525,448,143,35,null,false,Ui.RB);
   pause=Ui.Action(panel,"Suspendre",525,448,143,35,null,false,Ui.RB);
   body.MouseDoubleClick+=delegate(object sender,MouseEventArgs e){
-   int i=body.GetCharIndexFromPosition(e.Location);
-   string part=body.Text.Substring(0,Math.Min(i+9,body.TextLength));
-   var m=Regex.Match(part,@"(?m)^\d\d:\d\d:\d\d",RegexOptions.RightToLeft);
-   TimeSpan pos;if(m.Success&&TimeSpan.TryParse(m.Value,out pos))Listen((int)pos.TotalSeconds);
+   ListenAt(body.GetCharIndexFromPosition(e.Location));
   };
   rows.SelectedIndexChanged+=delegate{if(rendering||rows.SelectedIndex<0)return;StopPlayback();current=((Entry)rows.SelectedItem).path;loaded="";body.Clear();ShowText();};
   retry.Click+=delegate{try{
@@ -245,6 +252,7 @@ class Library:UserControl {
    bool queued=File.Exists(Path.Combine(current,"pending"));
    string draft=Path.Combine(current,"brouillon.txt"),attempt=Path.Combine(current,"attempt");
    bool fresh=queued&&File.Exists(draft)&&(!File.Exists(attempt)||File.GetLastWriteTimeUtc(draft)>=File.GetLastWriteTimeUtc(attempt));
+   draftDisplayed=fresh;
    if(fresh)file=draft;
    bool live=Speech.Live(current);bool audio=!live&&AudioFiles.Mix(current)!=null;
    play.Enabled=audio;pause.Visible=queued;pause.Text=File.Exists(Path.Combine(current,"pause"))?"Reprendre":"Suspendre";
@@ -256,7 +264,7 @@ class Library:UserControl {
    if(key!=loaded){
     string text=File.Exists(file)?MeetingVault.ReadText(file):"";
     if(text!=body.Text){int pos=body.SelectionStart;body.Text=text;body.SelectionStart=Math.Min(pos,text.Length);}
-    loaded=key;hint.Text=audio?"Double-clique sur une ligne pour l’écouter.":live?"L’écoute sera disponible après la capture.":"";
+    loaded=key;hint.Text=audio?"Double-clique sur une phrase ou sélectionne-la puis clique sur Écouter.":live?"L’écoute sera disponible après la capture.":"";
    }
    empty.Visible=body.TextLength==0;empty.Text=queued?"La transcription s’affichera ici dès les premiers passages.":"Aucun texte disponible pour cette réunion.";
    copy.Enabled=find.Enabled=query.Enabled=body.TextLength>0;

@@ -126,6 +126,7 @@ def build():
         ps('work/mcp/build.ps1','-Tests')
         test=work/'mcp/testbin'
         shutil.copytree(output/'MCP',test/'MCP')
+        copy(whisper/'Flac/libFLAC.dll',test/'Whisper/Flac')
         for name in ('test-entry.cjs','setup-tests.cjs','online-proof.cjs'):copy(work/'remote'/name,test/'MCP/Remote')
         run(sys.executable,work/'mcp/tests.py')
     inventory = {p.relative_to(output).as_posix():digest(p)

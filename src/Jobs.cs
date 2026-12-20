@@ -191,7 +191,7 @@ static class Speech {
  static void Publish(string d,string note,List<Line> lines,bool final){
   lines.Sort(delegate(Line a,Line b){return a.start.CompareTo(b.start);});
   var txt=new StringBuilder(note);
-  foreach(var l in lines)txt.AppendLine(Stamp(l.start).Substring(0,8)+"   "+l.text).AppendLine();
+  foreach(var l in lines)txt.AppendLine(Stamp(l.start).Replace(',','.')+"   "+l.text).AppendLine();
   if(lines.Count==0)txt.AppendLine(final?"Aucune parole détectée.":"En attente des premières paroles…");
   if(final)Save(PathIn(d,"transcript.srt"),Subs(lines));
   string output=PathIn(d,final?"transcript.txt":"brouillon.txt");string value=txt.ToString();

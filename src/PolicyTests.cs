@@ -88,11 +88,91 @@ static class PolicyTests {
    Check(PlaybackCue.Find(txt,txt.IndexOf("Merci"),srt).Refine(wave)==1730,"Ambiguous pauses preserve subtitle time");
   }
  }
+ static void MuteTests(){
+  foreach(string app in new[]{"Teams","Meet"}){
+   foreach(string s in new[]{"Turn off microphone (Ctrl + d)","Mute mic (Ctrl+Shift+M)","Désactiver le micro (Ctrl + Maj + M)","Couper le micro"})
+    if(MeetingControls.ReadAction(app,s,"")!=MicState.Open)throw new Exception("Open action: "+s);
+   foreach(string s in new[]{"Turn on microphone (Ctrl+D)","Unmute mic","Activer le micro","Réactiver le microphone (Ctrl+Maj+M)"})
+    if(MeetingControls.ReadAction(app,s,"")!=MicState.Muted)throw new Exception("Mute action: "+s);
+   foreach(string s in new[]{"Mute Alex","Mute all","Microphone","Audio settings","Turn off camera","Unmute participant","Mute",""})
+    if(MeetingControls.ReadAction(app,s,"")!=MicState.Unknown)throw new Exception("Untrusted action: "+s);
+   Check(true,app+" English and French mic labels, unrelated and ambiguous actions");
+   var bar=new MeetingControls.Buttons(app);
+   bar.Add("Turn off microphone","",true);
+   Check(bar.Result==MicState.Unknown,app+" prejoin is not a call");
+   bar.Add("Leave call","",true);
+   Check(bar.Result==MicState.Open,app+" microphone and exit in the same window");
+   bar.Add("Turn on microphone","",true);
+   Check(bar.Result==MicState.Unknown,app+" duplicate controls fail closed");
+   var disabled=new MeetingControls.Buttons(app);
+   disabled.Add("Raccrocher","",true);disabled.Add("Désactiver le micro","",false);
+   Check(disabled.Result==MicState.Unknown,app+" disabled control");
+  }
+  Check(MeetingControls.ReadAction("Teams","Mute (Ctrl+Shift+M)","")==MicState.Open&&
+        MeetingControls.ReadAction("Teams","Mute","microphone-button")==MicState.Open,"Teams toolbar shortcuts and ids");
+  Check(MeetingControls.Origin("Meet","https://meet.google.com/")&&MeetingControls.Origin("Teams","https://teams.microsoft.com/v2/")&&
+   MeetingControls.Origin("Teams","https://teams.cloud.microsoft/")&&MeetingControls.Origin("Teams","https://teams.live.com/")&&
+   !MeetingControls.Origin("Meet","https://meet.google.com.example.org/")&&!MeetingControls.Origin("Meet","http://meet.google.com/")&&
+   !MeetingControls.Origin("Teams","https://meet.google.com/")&&!MeetingControls.Origin("Meet",null),"Verified meeting origins only");
+  var binding=new MeetingControls.Binding();
+  var h=new IntPtr(123);
+  Check(binding.Resolve(1,h,MicState.Open)==MicState.Open&&binding.Resolve(2,h,MicState.Open)==MicState.Unknown&&
+        binding.Resolve(1,new IntPtr(222),MicState.Open)==MicState.Unknown&&binding.Resolve(0,IntPtr.Zero,MicState.Open)==MicState.Unknown&&
+        binding.Resolve(1,h,MicState.Muted)==MicState.Muted,"Ambiguous windows, window switch, loss and recovery");
+  var timeline=new MicTimeline();
+  Check(!timeline.Ready(0)&&timeline.At(1)==MicState.Unknown,"No mic on startup");
+  timeline.Observe(MicState.Open,100,200);
+  Check(!timeline.Ready(201)&&!timeline.Accept(300,120),"No packet spanning unmute");
+  timeline.Observe(MicState.Open,400,410);
+  Check(timeline.Ready(410)&&!timeline.Ready(13000),"Freshness expires without a reply");
+  timeline.Observe(MicState.Open,18000,18001);
+  Check(!timeline.Ready(18002),"A stalled provider cannot bridge a gap");
+  timeline.Observe(MicState.Open,18100,34000);
+  Check(!timeline.Ready(34001),"Reject slow scans");
+  timeline.Observe(MicState.Open,35000,35000);timeline.Observe(MicState.Open,35100,35100);timeline.Reset();
+  Check(!timeline.Ready(35200),"Device switch requires new observations");
+  var tmp=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mic-tests");
+  Directory.CreateDirectory(tmp);
+  byte[] local=new byte[3200],remote=new byte[64000];
+  for(int n=0;n<remote.Length;n+=2){remote[n]=45;if(n<local.Length)local[n]=72;}
+  string mix=Path.Combine(tmp,"mix.wav");
+  using(var c=new Capture(mix)){
+   c.Add(null).Push(remote,remote.Length,new WaveFormat(16000,16,1),32000,0);
+   c.Add(null);c.FollowMeeting("",0);
+   for(int i=1;i<=20;i++){
+    long t=i*1600;
+    if(i==16)c.muted=true;
+    if(i==18)c.muted=false;
+    c.TestPacket(local,t);
+    if(i!=20)c.TestState(i<=1||i==11?MicState.Unknown:i==6||i==7?MicState.Muted:MicState.Open,t,t);
+    if(i==14)c.Flush(16000);
+   }
+   c.Flush(32000);
+  }
+  using(var a=new WaveFileReader(Path.Combine(tmp,"participants.wav")))
+  using(var b=new WaveFileReader(Path.Combine(tmp,"micro.wav")))
+  using(var m=new WaveFileReader(mix)){
+   Check(a.Length==64000&&b.Length==a.Length&&m.Length==a.Length,"Muted tracks stay aligned to the sample");
+   byte[] ra=new byte[64000],rb=new byte[64000],rm=new byte[64000];
+   a.Read(ra,0,ra.Length);b.Read(rb,0,rb.Length);m.Read(rm,0,rm.Length);
+   for(int j=0;j<32000;j++){
+    int i=j/1600+1;
+    short y=(short)((i>=3&&i<=5||i==9||i==10||i>=13&&i<=15||i==19)?72:0);
+    if(BitConverter.ToInt16(ra,2*j)!=45||BitConverter.ToInt16(rb,2*j)!=y||BitConverter.ToInt16(rm,2*j)!=45+y)
+     throw new Exception("Unexpected mic contribution at "+j);
+   }
+   Check(true,"Every sample checked: open, mute, resume, unknown, manual off and unconfirmed tail");
+  }
+ }
  public static void Run(){
   Application.EnableVisualStyles();
   Cues();ReleaseChecks();
   Speech.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixtures");
   Directory.CreateDirectory(Speech.Root);
+  MuteTests();
+  Check(CaptureChoice.Follow,"Sync defaults on without changing existing consent");
+  CaptureChoice.SetFollow(false);Check(!CaptureChoice.Follow,"Explicit independent microphone persists");
+  CaptureChoice.SetFollow(true);Check(CaptureChoice.Follow,"Reenable sync");
   int asked=0;
   CaptureChoice.Ensure(delegate{asked++;return false;});
   CaptureChoice.Ensure(delegate{throw new Exception("Reprompted");});

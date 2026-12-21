@@ -19,12 +19,13 @@ class ScopeView : Control {
  }
  public void SetSource(string remote,string mic){active=true;origins[0]=remote;origins[1]=mic;}
  public void UpdateScope(Capture c,bool enabled){
-  micState=c.warning!=""?Lang.T("Indisponible","Unavailable"):!enabled?Lang.T("Coupé","Muted"):"";
+  micState=!enabled?Lang.T("Coupé","Muted"):c.MicStatus;
   int target=(int)(c.Time.TotalMilliseconds/50)-5;
   next=Math.Max(next,target-200);
   while(next<target){
    int[] frame=c.ReadPeaks(next*800L);
    for(int k=0;k<3;k++){
+    if(k==1&&micState!="")frame[k]=peak[k]=0;
     history[k,next%200]=frame[k];peak[k]=Math.Max(frame[k],(int)(peak[k]*.78));
    }
    next++;

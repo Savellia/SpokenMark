@@ -39,6 +39,13 @@ class Entry {
   if(args.Length>0&&args[0]=="--check-output"){
    return Detect.Check();}
 #endif
+  if(args.Length==3&&args[0]=="--meeting-mic"){
+   int status=1;
+   var worker=new System.Threading.Thread(new System.Threading.ThreadStart(delegate{
+    try{status=MeetingControls.Serve(args[1],args[2]);}catch{}
+   })){IsBackground=true};
+   worker.SetApartmentState(System.Threading.ApartmentState.MTA);worker.Start();worker.Join();return status;
+  }
   if(args.Length>0&&args[0]=="--queue"){Speech.Worker();return 0;}
   if(args.Length>0&&args[0]=="--reader"){Application.EnableVisualStyles();Application.Run(new ReaderForm());return 0;}
   // An existing object can belong to a secondary reader after the original owner exits.
@@ -78,7 +85,7 @@ class Detect { public static int Check(){   for(int i=0;i<30;i++){
  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access,bool inherit,int id);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process,int flags,StringBuilder name,ref int length);
  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
- static string Name(int pid){
+ internal static string Name(int pid){
   if(pid<=0)return "";
   IntPtr handle=OpenProcess(0x1000,false,pid);
   if(handle!=IntPtr.Zero){
@@ -92,9 +99,9 @@ class Detect { public static int Check(){   for(int i=0;i<30;i++){
  static Dictionary<string,DateTime> seen=new Dictionary<string,DateTime>();
  public static string Match(string name,string title){
   if(name=="teams"||name=="ms-teams")return "Teams";
-  if(!Regex.IsMatch(name,"^(chrome|msedge|firefox|brave|opera|vivaldi|arc|msedgewebview2)$"))return "";
+  if(!Regex.IsMatch(name,"^(chrome|msedge|firefox|brave|opera|vivaldi|arc|msedgewebview2|chrome_proxy|msedge_proxy)$"))return "";
   if(Regex.IsMatch(title,@"\b(Google Meet|Meet\s*[-–—:|]|meet\.google\.com|[a-z]{3}-[a-z]{4}-[a-z]{3}\b)",RegexOptions.IgnoreCase))return "Meet";
-  if(Regex.IsMatch(title,@"\bMicrosoft Teams\b|\bteams\.(live|microsoft)\.com|\| Teams\b",RegexOptions.IgnoreCase))return "Teams";
+  if(Regex.IsMatch(title,@"\bMicrosoft Teams\b|\bteams\.(?:(?:live|microsoft)\.com|cloud\.microsoft|microsoft\.us)|\| Teams\b",RegexOptions.IgnoreCase))return "Teams";
   return "";
  }
  public static MMDevice PlayingTeams(){
@@ -185,6 +192,7 @@ class Capture : IDisposable {
    short[] a=null,b=null;
    if(tracks.Count>0)tracks[0].blocks.TryGetValue(start/16000,out a);
    if(tracks.Count>1)tracks[1].blocks.TryGetValue(start/16000,out b);
+   if(b!=null&&timeline!=null&&(!timeline.Confirmed(start)||!timeline.Confirmed(start+799)))b=null;
    for(int j=(int)(start%16000),end=j+800;j<end;j++){
     int x=a==null?0:a[j],y=b==null?0:b[j];
     peaks[0]=Math.Max(peaks[0],Math.Abs(x));peaks[1]=Math.Max(peaks[1],Math.Abs(y));
@@ -194,7 +202,66 @@ class Capture : IDisposable {
   }
   return peaks;
  }
- public int level; public volatile bool muted;
+ public int level;
+ bool localOff;
+ MicTimeline timeline;
+ MicWatcher observer;
+ long epoch;
+ public bool muted {
+  get{lock(gate)return localOff;}
+  set{lock(gate){localOff=value;ResetMic();}}
+ }
+ void ResetMic(){
+  epoch=clock.ElapsedMilliseconds*16;
+  if(timeline!=null)timeline.Reset();
+  quietMic=0;micLevel=0;
+ }
+ public void FollowMeeting(string app,int pid){
+  lock(gate){timeline=new MicTimeline();ResetMic();}
+  if(pid<=0||(app!="Teams"&&app!="Meet"))return;
+  try{
+   observer=new MicWatcher(pid,app,()=>clock.ElapsedMilliseconds*16,Observe);
+  }catch{} // A missing provider must never open the microphone.
+ }
+ void Observe(MicState value,long start,long finish){
+  lock(gate){
+   if(file==null||timeline==null||start<epoch)return;
+   timeline.Observe(value,start,finish);
+   if(value!=MicState.Open){quietMic=0;micLevel=0;}
+  }
+ }
+ public bool Unconfirmed {
+  get{lock(gate){
+   long now=clock.ElapsedMilliseconds*16;
+   return timeline!=null&&!localOff&&warning==""&&timeline.At(now)!=MicState.Muted&&!timeline.Ready(now);
+  }}
+ }
+ public bool CallPresent {
+  get{lock(gate)return timeline!=null&&timeline.At(clock.ElapsedMilliseconds*16)!=MicState.Unknown;}
+ }
+ public string MicStatus {
+  get{
+   lock(gate){
+    if(warning!="")return Lang.T("Indisponible","Unavailable");
+    if(localOff||tracks.Count<2)return Lang.T("Micro exclu","Mic off");
+    if(timeline==null)return "";
+    long now=clock.ElapsedMilliseconds*16;
+    if(timeline.At(now)==MicState.Muted)return Lang.T("Muet en réunion","Muted in call");
+    if(!timeline.Ready(now))return Lang.T("État inconnu","Unknown");
+    return "";
+   }
+  }
+ }
+ void MicPacket(Track t,byte[] buffer,int bytes,WaveFormat fmt,long now){
+  if(localOff||warning!="")return;
+  long samples=(long)Math.Ceiling((double)(bytes/fmt.BlockAlign)*16000/fmt.SampleRate);
+  if(timeline!=null&&!timeline.Accept(now,samples))return;
+  t.Push(buffer,bytes,fmt,now,written);
+ }
+#if TEST
+ internal void TestState(MicState value,long first,long last){Observe(value,first,last);}
+ internal void TestPacket(byte[] data,long now){lock(gate)MicPacket(tracks[1],data,data.Length,new WaveFormat(16000,16,1),now);}
+#endif
  public void ApplicationAudio(int pid){
   var t=Add(null);
   loop=new AppAudio(pid,delegate(byte[] b,int n,WaveFormat format){
@@ -237,12 +304,12 @@ class Capture : IDisposable {
     var fmt=next.WaveFormat;
     if(fmt.Encoding!=WaveFormatEncoding.IeeeFloat&&!(fmt.Encoding==WaveFormatEncoding.Pcm&&fmt.BitsPerSample==16))throw new Exception();
     next.DataAvailable+=delegate(object sender,WaveInEventArgs a){
-     lock(gate)if(file!=null&&microphone==next&&!muted)t.Push(a.Buffer,a.BytesRecorded,fmt,clock.ElapsedMilliseconds*16,written);
+     lock(gate)if(file!=null&&microphone==next)MicPacket(t,a.Buffer,a.BytesRecorded,fmt,clock.ElapsedMilliseconds*16);
     };
-    next.RecordingStopped+=delegate{if(microphone==next)warning=Lang.T("Micro interrompu","Microphone disconnected");};
+    next.RecordingStopped+=delegate{lock(gate)if(microphone==next){ResetMic();warning=Lang.T("Micro interrompu","Microphone disconnected");}};
     next.StartRecording();
     var old=microphone;
-    lock(gate){microphone=next;inputId=d.ID;micName=d.FriendlyName;warning="";quietMic=0;}
+    lock(gate){ResetMic();microphone=next;inputId=d.ID;micName=d.FriendlyName;warning="";quietMic=0;}
     devices.Add(next);
     if(old!=null){devices.Remove(old);old.Dispose();}
    }
@@ -267,7 +334,7 @@ class Capture : IDisposable {
   var fmt=d.WaveFormat;
   if(fmt.Encoding!=WaveFormatEncoding.IeeeFloat && !(fmt.Encoding==WaveFormatEncoding.Pcm && fmt.BitsPerSample==16))throw new Exception(Lang.T("Format audio incompatible. Choisis une sortie PCM standard.","Unsupported audio format. Select a standard PCM output."));
   d.DataAvailable+=delegate(object sender,WaveInEventArgs e){
-   lock(gate)if(file!=null&&(!muted||t==tracks[0]))t.Push(e.Buffer,e.BytesRecorded,fmt,clock.ElapsedMilliseconds*16,written);
+   lock(gate)if(file!=null){long now=clock.ElapsedMilliseconds*16;if(t==tracks[0])t.Push(e.Buffer,e.BytesRecorded,fmt,now,written);else MicPacket(t,e.Buffer,e.BytesRecorded,fmt,now);}
   };
   d.RecordingStopped+=delegate(object sender,StoppedEventArgs e){if(tracks.IndexOf(t)>0){warning=Lang.T("Micro interrompu. Son distant seul.","Microphone disconnected. Only incoming audio is being recorded.");return;}error=e.Exception==null?Lang.T("Périphérique déconnecté","Device disconnected"):e.Exception.Message;};
   d.StartRecording();return t;
@@ -286,8 +353,10 @@ class Capture : IDisposable {
     int n=(int)Math.Min(16000,limit-written);
     Array.Clear(mix,0,n);
     foreach(var t in tracks){
-     short[] b;if(!t.blocks.TryGetValue(written/16000,out b))b=silence;WriteBlock(stems[t],b,n);if(t==tracks[0]){level=0;for(int j=0;j<n;j++)level=Math.Max(level,Math.Abs((int)b[j]));}
-     if(t!=tracks[0]){micLevel=0;for(int z=0;z<n;z++)micLevel=Math.Max(micLevel,Math.Abs((int)b[z]));quietMic=micLevel<12?quietMic+1:0;}else quietSeconds=level<12?quietSeconds+1:0;for(int i=0;i<n;i++)mix[i]+=b[i];
+     short[] b;if(!t.blocks.TryGetValue(written/16000,out b))b=silence;
+     if(t!=tracks[0]&&timeline!=null)timeline.Filter(b,written,n);
+     WriteBlock(stems[t],b,n);if(t==tracks[0]){level=0;for(int j=0;j<n;j++)level=Math.Max(level,Math.Abs((int)b[j]));}
+     if(t!=tracks[0]){micLevel=0;for(int z=0;z<n;z++)micLevel=Math.Max(micLevel,Math.Abs((int)b[z]));quietMic=micLevel<12&&MicStatus==""?quietMic+1:0;}else quietSeconds=level<12?quietSeconds+1:0;for(int i=0;i<n;i++)mix[i]+=b[i];
      t.blocks.Remove(written/16000);
     }
     for(int j=0;j<n;j+=800){int end=Math.Min(n,j+800);int peak=32767;for(int i=j;i<end;i++)peak=Math.Max(peak,Math.Abs(mix[i]));for(int i=j;i<end;i++)pcm[i]=(short)Scale(mix[i],peak);}
@@ -299,6 +368,7 @@ class Capture : IDisposable {
  public void Tick(){Flush((clock.ElapsedMilliseconds/1000-1)*16000);}
  public void Dispose(){
   clock.Stop();
+  if(observer!=null)observer.Dispose();
   try{if(loop!=null)loop.Dispose();foreach(var d in devices)d.Dispose();}
   finally{lock(gate){try{Flush(clock.ElapsedMilliseconds*16);}finally{var f=file;file=null;try{f.Dispose();}finally{foreach(var w in stems.Values)w.Dispose();}}}}
  }
@@ -344,7 +414,8 @@ class Dashboard:SpokenForm {
  Color ink=Color.FromArgb(21,39,62);
  Label state,detail,stats; ScopeView scope; Timer animate=new Timer();
  Button start,folder;
- CheckBox mic,auto;
+ CheckBox mic,auto,syncMic;
+ string lastMicStatus="";
  ComboBox output;
  List<MMDevice> devices=new List<MMDevice>();
  Timer timer=new Timer();
@@ -373,15 +444,23 @@ class Dashboard:SpokenForm {
   base.SetVisibleCore(visible);
  }
  void OpenPanel(){Show();WindowState=FormWindowState.Normal;Activate();}
+ string MicDescription(){
+  string status=rec.MicStatus;
+  if(status=="")return Lang.T("Micro actif","Mic on");
+  if(rec.Unconfirmed)return Lang.T("Micro coupé · état inconnu","Mic off · unknown state");
+  return status;
+ }
  void RefreshTray(){
   UpdateLive();bool live=rec!=null;
   tray.Icon=live?liveIcon:Icon;
-  tray.Text=live?"SpokenMark • REC • "+(rec.warning!=""?Lang.T("micro indisponible","mic unavailable"):mic.Checked?Lang.T("micro inclus","mic on"):Lang.T("micro exclu","mic off")):"SpokenMark • "+(auto.Checked?Lang.T("Détection automatique","Automatic detection"):Lang.T("Mode manuel","Manual mode"));
+  tray.Text=live?"SpokenMark • REC • "+MicDescription():"SpokenMark • "+(auto.Checked?Lang.T("Détection automatique","Automatic detection"):Lang.T("Mode manuel","Manual mode"));
  }
  Pages tabs;
  string sessionPath;
  FileStream guard;
  bool desktopTeams,alertRemote,alertLocal;
+ int unsureTicks;
+ bool warnedUnknown;
  int lastRebind=-20;
  string originalRemote="";
  string RemoteName(){return rec.fallback?Lang.T("Sortie complète • ","All output • ")+rec.outputName:originalRemote;}
@@ -405,8 +484,14 @@ class Dashboard:SpokenForm {
     alertRemote=true;tray.ShowBalloonTip(5000,Lang.T("Vérifie la piste des participants","Check the participants track"),Lang.T("Silence prolongé ou sortie interrompue. Vérifie la source dans SpokenMark.","Extended silence or disconnected output. Check the source in SpokenMark."),ToolTipIcon.Warning);
    }
    if(rec.level>=12)alertRemote=false;
-   if(mic.Checked&&rec.quietMic>=60&&!alertLocal){alertLocal=true;tray.ShowBalloonTip(5000,Lang.T("Micro sans signal depuis une minute","No microphone signal for one minute"),Lang.T("Si tu parles, vérifie le périphérique et le mode muet.","If you are speaking, check your device and mute settings."),ToolTipIcon.Warning);}
+   if(mic.Checked&&rec.MicStatus==""&&rec.quietMic>=60&&!alertLocal){alertLocal=true;tray.ShowBalloonTip(5000,Lang.T("Micro sans signal depuis une minute","No microphone signal for one minute"),Lang.T("Si tu parles, vérifie le périphérique et le mode muet.","If you are speaking, check your device and mute settings."),ToolTipIcon.Warning);}
    if(rec.micLevel>=12)alertLocal=false;
+   if(source!=""&&mic.Checked&&rec.Unconfirmed){
+    if(++unsureTicks>=5&&!warnedUnknown){
+     warnedUnknown=true;
+     tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),Lang.T("État du micro inconnu. Affiche la fenêtre ou l’onglet de la réunion. La piste des participants continue.","Unknown mic state. Show the meeting window or tab. The participants track is still recording."),ToolTipIcon.Warning);
+    }
+   }else unsureTicks=0;
  }
  void OpenReader(){OpenPanel();tabs.SelectedIndex=1;}
  void OpenSearch(){OpenPanel();tabs.SelectedIndex=2;}
@@ -475,10 +560,21 @@ class Dashboard:SpokenForm {
   scope=Ui.Put(p,new ScopeView(),28,112,w-56,h-304,Ui.All);
   stats=Ui.Text(p,Lang.T("10 dernières secondes    ·    Mono 16 kHz","Last 10 seconds    ·    Mono 16 kHz"),29,h-188,w-64,28,9.3f,false,Ui.LRB);
   var switches=Ui.Put(p,new Sheet(),28,h-151,w-56,92,Ui.LRB);
-  auto=Ui.Put(switches,new Switch{Text=Lang.T("Enregistrement automatique","Automatic recording"),Checked=CaptureChoice.Automatic},20,11,385,34);
-  mic=Ui.Put(switches,new Switch{Text=Lang.T("Mon microphone","My microphone"),Checked=CaptureChoice.Microphone},440,11,385,34);
-  Ui.Text(switches,Lang.T("Au démarrage d’une réunion détectée","When a meeting is detected"),71,44,342,36,9.6f);
-  Ui.Text(switches,Lang.T("Indépendant du mode muet de Teams et Meet","Independent of the Teams and Meet mute buttons"),491,44,w-565,36,9.6f,false,Ui.LR);
+  auto=Ui.Put(switches,new Switch{Text=Lang.T("Enregistrement automatique","Automatic recording"),Checked=CaptureChoice.Automatic},18,10,270,34);
+  mic=Ui.Put(switches,new Switch{Text=Lang.T("Mon microphone","My microphone"),Checked=CaptureChoice.Microphone},305,10,216,34);
+  syncMic=Ui.Put(switches,new Switch{Name="SyncMic",Text=Lang.T("Suivre le mode muet","Follow meeting mute"),Checked=CaptureChoice.Follow},542,10,w-624,34,Ui.LR);
+  Ui.Text(switches,Lang.T("Dès la détection d’un appel","When a call is detected"),69,44,220,40,9.4f);
+  Ui.Text(switches,Lang.T("Inclure ma voix","Include my voice"),356,44,165,40,9.4f);
+  var hint=Ui.Text(switches,"",593,43,w-716,44,9.4f,false,Ui.LR);
+  Action explain=delegate{
+   hint.Text=syncMic.Checked?Lang.T("Micro coupé si muet ou état inconnu","Mic off when muted or unsure"):Lang.T("Micro actif même en mode muet","Mic stays on when muted");
+   syncMic.AccessibleDescription=hint.Text;
+  };explain();
+  syncMic.CheckedChanged+=delegate{
+   if(syncMic.Checked==CaptureChoice.Follow){explain();return;}
+   try{CaptureChoice.SetFollow(syncMic.Checked);explain();detail.Text=IdleHint();}
+   catch{syncMic.Checked=CaptureChoice.Follow;Ui.Alert(this,Lang.T("Choix non enregistré.","Setting not saved."),"SpokenMark");}
+  };
   Ui.Text(p,Lang.T("Demande l’accord des participants. Une capture de la sortie complète peut inclure d’autres sons.","Get permission before recording. Capturing all output may include other sounds."),28,h-56,w-224,48,9.3f,false,Ui.LRB);
   folder=Ui.Action(p,Lang.T("Mes fichiers","My files"),w-174,h-49,146,36,()=>Ui.Folder(dir),false,Ui.RB);
   tabs.Changed=ViewChanged;VisibleChanged+=delegate{ViewChanged();};
@@ -517,8 +613,12 @@ class Dashboard:SpokenForm {
   try{using(var e=new MMDeviceEnumerator())foreach(var d in e.EnumerateAudioEndPoints(DataFlow.Render,DeviceState.Active)){devices.Add(d);output.Items.Add(d.FriendlyName);}}catch{}
   InstallLibrary();
   animate.Interval=50;animate.Tick+=delegate{if(rec!=null)scope.UpdateScope(rec,mic.Checked);};
-  start.Click+=delegate{if(rec!=null){blocked=true;End();}else Begin(blocked||misses>0?"":last);};
-  mic.CheckedChanged+=delegate{SaveChoice();if(rec!=null)rec.muted=!mic.Checked;RefreshTray();};
+  start.Click+=delegate{if(rec!=null){blocked=true;End();}else{
+   string target=blocked||misses>0?"":last;
+   if(target==""&&!blocked&&syncMic.Checked&&mic.Checked)try{target=Detect.Scan();}catch{}
+   Begin(target);
+  }};
+  mic.CheckedChanged+=delegate{SaveChoice();if(rec!=null)rec.muted=!mic.Checked;else detail.Text=IdleHint();RefreshTray();};
   auto.CheckedChanged+=delegate{SaveChoice();message="";RefreshTray();detail.Text=IdleHint();};
   timer.Interval=1000;timer.Tick+=delegate{Poll();};timer.Start();
   detail.Text=IdleHint();SetupTray();
@@ -535,7 +635,9 @@ class Dashboard:SpokenForm {
   try{CaptureChoice.Save(auto.Checked,mic.Checked);}
   catch{Ui.Alert(this,Lang.T("Ce choix est actif pour cette session seulement. Vérifie le dossier du profil avant de quitter.","This setting applies to this session only. Check your profile folder before quitting."),Lang.T("Préférence non enregistrée","Preference not saved"));}
  }
- string IdleHint(){return auto.Checked?Lang.T("Teams et Google Meet seront enregistrés dès leur détection.","Recording will start when a Teams or Google Meet call is detected."):Lang.T("Clique sur Enregistrer pour lancer une capture. Choisis la sortie dans Réglages.","Click Record to start. Choose an output in Settings.");}
+ string IdleHint(){
+  if(!auto.Checked&&mic.Checked&&syncMic.Checked)return Lang.T("Micro coupé sans appel identifié. Pour enregistrer hors réunion, désactive « Suivre le mode muet ».","Mic off without a detected call. To record outside meetings, turn off Follow meeting mute.");
+  return auto.Checked?Lang.T("Teams et Google Meet seront enregistrés dès leur détection.","Recording will start when a Teams or Google Meet call is detected."):Lang.T("Clique sur Enregistrer pour lancer une capture. Choisis la sortie dans Réglages.","Click Record to start. Choose an output in Settings.");}
  void Begin(string app){
   try{
    var policy=StoragePolicy.Read();
@@ -546,7 +648,7 @@ class Dashboard:SpokenForm {
    Directory.CreateDirectory(session);sessionPath=session;
    policy.InitializeSession(session);
    guard=new FileStream(Path.Combine(session,"capture.lock"),FileMode.CreateNew,FileAccess.Write,FileShare.Read);
-   alertRemote=alertLocal=false;lastRebind=-20;
+   alertRemote=alertLocal=warnedUnknown=false;unsureTicks=0;lastRebind=-20;
    desktopTeams=app=="Teams"&&(Detect.owner=="ms-teams"||Detect.owner=="teams"||Detect.owner=="msedgewebview2");
    rec=new Capture(Path.Combine(session,"mix.wav"));
    string remote=app+"  •  "+Detect.owner+".exe  •  PID "+Detect.pid; if(app!="")rec.ApplicationAudio(Detect.pid);
@@ -555,17 +657,20 @@ class Dashboard:SpokenForm {
      remote=d.FriendlyName;rec.Add(new WasapiLoopbackCapture(d));
     }
    }else{remote=output.Text;rec.Add(new WasapiLoopbackCapture(devices[output.SelectedIndex-1]));}
-   if(mic.Checked)rec.Microphone(app==""?null:Detect.input);
+   if(mic.Checked){
+    if(syncMic.Checked)rec.FollowMeeting(app,app==""?0:Detect.pid);
+    rec.Microphone(app==""?null:Detect.input);
+   }
    originalRemote=remote;
    if(Preferences.Flac)File.WriteAllText(Path.Combine(session,"capture.flac.tmp"),"SpokenMark-3:"+Path.GetFileName(session));
    if(!Preferences.Progressive)File.WriteAllText(Path.Combine(session,"apres"),"");
    try{Speech.Queue(session);}catch{message=Lang.T("Transcription différée","Transcribe later");}
-   scope.ResetScope();scope.SetSource(remote,rec.micName);output.Enabled=auto.Enabled=false;mic.Enabled=mic.Checked;
+   scope.ResetScope();scope.SetSource(remote,rec.micName);output.Enabled=auto.Enabled=syncMic.Enabled=false;mic.Enabled=mic.Checked;
    state.ForeColor=start.BackColor=Ui.Red;start.Text=Lang.T("Arrêter et sauvegarder","Stop and save");
-   detail.Text=(source==""?Lang.T("Sortie complète","All output"):Lang.T("Audio de la réunion","Meeting audio"))+"   ·   "+(mic.Checked?Lang.T("Micro inclus","Microphone on"):Lang.T("Micro exclu","Microphone off"));
+   detail.Text=(source==""?Lang.T("Sortie complète","All output"):Lang.T("Audio de la réunion","Meeting audio"))+"   ·   "+MicDescription();
    ShowTime();
       previousWarning=rec.warning;RefreshTray();ViewChanged();
-   tray.ShowBalloonTip(5000,Lang.T("Enregistrement • ","Recording • ")+(app==""?Lang.T("Manuel","Manual"):app),rec.warning!=""?rec.warning:mic.Checked?Lang.T("Micro inclus, même en mode muet dans la réunion.","Microphone on, even if muted in the meeting."):Lang.T("Micro exclu.","Microphone off."),ToolTipIcon.Info);
+   tray.ShowBalloonTip(5000,Lang.T("Enregistrement • ","Recording • ")+(app==""?Lang.T("Manuel","Manual"):app),rec.warning!=""?rec.warning:!mic.Checked?MicDescription():syncMic.Checked?(app==""?Lang.T("Réunion non identifiée. Micro coupé.","No meeting identified. Mic off."):Lang.T("Micro synchronisé. Coupé si muet ou état inconnu.","Mic sync on. Muted if unknown or muted in the call.")):Lang.T("Micro actif même en mode muet.","Mic stays on even when muted in the call."),ToolTipIcon.Info);
   }catch(Exception e){Fail(e.Message);}
  }
  void ShowTime(){
@@ -582,7 +687,7 @@ class Dashboard:SpokenForm {
    message=Lang.T("Audio enregistré • voir Transcriptions","Audio saved • see Transcripts");
   }catch(Exception e){message=Lang.T("Erreur de sauvegarde : ","Save error • ")+e.Message;}
   ViewChanged();Text="SpokenMark";state.Text=Lang.T("Prêt à enregistrer","Ready to record");state.ForeColor=ink;start.BackColor=Ui.Teal;start.Text=Lang.T("Enregistrer","Record");
-  output.Enabled=auto.Enabled=mic.Enabled=true;detail.Text=message;RefreshTray();if(!exiting)tray.ShowBalloonTip(3500,"SpokenMark",message,ToolTipIcon.Info);
+  output.Enabled=auto.Enabled=syncMic.Enabled=mic.Enabled=true;detail.Text=message;RefreshTray();if(!exiting)tray.ShowBalloonTip(3500,"SpokenMark",message,ToolTipIcon.Info);
  }
  void Fail(string why){blocked=true;End();message=Lang.T("Capture interrompue : ","Recording interrupted • ")+why;detail.Text=message;tray.ShowBalloonTip(5000,"SpokenMark",message,ToolTipIcon.Error);}
  void Poll(){
@@ -592,7 +697,9 @@ class Dashboard:SpokenForm {
     if(rec.error!=null){Fail(rec.error);return;}
     rec.Tick();
     SignalCheck();
-    ShowTime();if(previousWarning!=rec.warning){previousWarning=rec.warning;RefreshTray();tray.ShowBalloonTip(5000,"SpokenMark",previousWarning,ToolTipIcon.Warning);}detail.Text=(source==""?Lang.T("Sortie complète • arrêt manuel","All output • stop manually"):source+" • "+(rec.fallback?Lang.T("sortie complète","all output"):Detect.owner)+Lang.T(" • arrêt automatique"," • automatic stop"))+"\n"+(rec.warning!=""?rec.warning:(mic.Checked?Lang.T("Micro inclus • ","Microphone on • "):Lang.T("Micro exclu • ","Microphone off • "))+(rec.level>30?Lang.T("Son reçu","Receiving audio"):Lang.T("Silence sur la piste distante","Remote track silent")));
+    string current=MicDescription();
+    if(current!=lastMicStatus){lastMicStatus=current;RefreshTray();}
+    ShowTime();if(previousWarning!=rec.warning){previousWarning=rec.warning;RefreshTray();tray.ShowBalloonTip(5000,"SpokenMark",previousWarning,ToolTipIcon.Warning);}detail.Text=(source==""?Lang.T("Sortie complète • arrêt manuel","All output • stop manually"):source+" • "+(rec.fallback?Lang.T("sortie complète","all output"):Detect.owner)+Lang.T(" • arrêt automatique"," • automatic stop"))+"\n"+(rec.warning!=""?rec.warning:current+" • "+(rec.level>30?Lang.T("Son reçu","Receiving audio"):Lang.T("Silence sur la piste distante","Remote track silent")));
     if(rec.Time.TotalHours>=12){Fail(Lang.T("Limite de 12 h atteinte.","12-hour limit reached."));return;}
    }
    if(++cycles%10==0)RefreshCount();
@@ -601,6 +708,7 @@ class Dashboard:SpokenForm {
    if(rec!=null&&source=="")return;
    string app;
    try{app=Detect.Scan();}catch{if(rec==null)detail.Text=Lang.T("Détection indisponible. Enregistrement manuel possible.","Detection unavailable. Manual recording is available.");else if(source!="")Fail(Lang.T("Détection indisponible.","Detection unavailable."));return;}
+   if(app==""&&rec!=null&&source!=""&&rec.CallPresent)app=source;
    if(app==""&&desktopTeams&&rec!=null&&source!=""&&rec.level>=80){using(var checking=Detect.PlayingTeams()){if(checking!=null)app="Teams";}}
    if(app==""){misses++;if(misses>=5){blocked=false;last="";if(rec!=null&&source!=""){End();return;}}}
    else{

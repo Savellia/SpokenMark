@@ -19,7 +19,7 @@ class Integration{
    t.Push(b,b.Length,new WaveFormat(16000,16,1),16000L,0);
    c.Flush(29*16000);
    if(!Speech.Live(d))throw new Exception("live detection");
-   File.WriteAllText(Path.Combine(d,"participants.auto.srt.0.srt"),"1\r\n00:00:00,000 --> 00:00:03,000\r\nLocal test\r\n");
+   File.WriteAllText(Path.Combine(d,"participants.auto2.srt.0.srt"),"1\r\n00:00:00,000 --> 00:00:03,000\r\nLocal test\r\n");
    Speech.Queue(d);
    for(int i=0;i<80&&!File.Exists(Path.Combine(d,"brouillon.txt"));i++)System.Threading.Thread.Sleep(100);
    if(!File.Exists(Path.Combine(d,"brouillon.txt"))||!File.ReadAllText(Path.Combine(d,"brouillon.txt")).Contains("Local test"))throw new Exception("no preview");

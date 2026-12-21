@@ -6,6 +6,13 @@ using System.Windows.Forms;
 internal static class CaptureChoice {
  internal static bool Automatic,Microphone=true;
  internal static string FileName {get{return Path.Combine(Path.GetDirectoryName(Speech.Root),"capture-choice.txt");}}
+ static string FollowPath{get{return Path.Combine(Path.GetDirectoryName(FileName),"meeting-mic.txt");}}
+ internal static bool Follow{get{
+  try{return !File.Exists(FollowPath)||File.ReadAllText(FollowPath).Trim()!="v1:independent";}catch{return true;}
+ }}
+ internal static void SetFollow(bool follow){
+  Speech.Save(FollowPath,follow?"v1:follow":"v1:independent");
+ }
  internal static void Save(bool automatic,bool mic){
   Directory.CreateDirectory(Path.GetDirectoryName(FileName));
   Speech.Save(FileName,"v1:"+(automatic?"auto":"manual")+":"+(mic?"mic":"muted"));
@@ -29,9 +36,9 @@ sealed class WelcomeChoice:SpokenForm {
   AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(572,389);StartPosition=FormStartPosition.CenterScreen;
   Ui.Mark(this,28,25,36);
   Ui.Text(this,Lang.T("Enregistrer automatiquement ?","Record meetings automatically?"),79,17,475,48,17,true);
-  Ui.Text(this,Lang.T("Dès qu’une réunion Teams ou Google Meet est détectée, SpokenMark peut enregistrer les participants et ton microphone sur ce PC.","When SpokenMark detects a Teams or Google Meet call, it can record participants and your microphone on this PC."),28,76,512,65,11);
+  Ui.Text(this,Lang.T("SpokenMark peut enregistrer les participants et ton micro sur ce PC dès qu’il détecte un appel Teams ou Meet.","SpokenMark can record both sides of a Teams or Google Meet call on this PC as soon as it detects the call."),28,76,512,65,11);
   var card=Ui.Put(this,new Sheet(),28,152,516,114);
-  Ui.Text(card,Lang.T("Le micro reste actif même en mode muet dans la réunion.","Muting yourself in the meeting does not mute this microphone."),15,8,486,40,10,true);
+  Ui.Text(card,Lang.T("Micro coupé par défaut si muet ou état inconnu.","Mic off by default if muted or status is unknown."),15,8,486,40,10,true);
   Ui.Text(card,Lang.T("La sortie audio de secours peut inclure des notifications. Préviens les participants et obtiens les accords nécessaires.","Backup output capture may include notifications. Inform participants and obtain the necessary permissions."),15,45,486,57,10);
   Ui.Text(this,Lang.T("Ton choix sera mémorisé. Tu pourras le modifier dans Capture.","Your choice will be saved. Change it in Record at any time."),28,274,516,37,10);
   var manual=Ui.Action(this,Lang.T("Mode manuel","Manual mode"),28,323,179,42);

@@ -17,13 +17,23 @@ Ouvre **SpokenMark.exe** ou clique sur l’icône dans la barre système. La cro
 | Recherche | Rechercher dans plusieurs réunions et retrouver le contexte d’un extrait | Ctrl + 3 ou Ctrl + K |
 | Réglages | Choisir le moteur et la sortie manuelle, gérer le stockage et les accès MCP | Ctrl + 4 |
 
-L’état de la capture reste visible en haut à droite. Clique dessus pour revenir aux pistes. La sortie choisie dans **Réglages** concerne le mode manuel. Au premier lancement sur ce profil, choisis **Activer avec mon micro** ou **Mode manuel**. Aucun enregistrement ne commence avant ton choix. Fermer cette première fenêtre garde le mode manuel. Les deux interrupteurs de **Capture** sont ensuite mémorisés, même après un redémarrage de Windows. La question ne revient pas à chaque réunion.
+L’état de la capture reste visible en haut à droite. Clique dessus pour revenir aux pistes. La sortie choisie dans **Réglages** concerne le mode manuel. Au premier lancement sur ce profil, choisis **Activer avec mon micro** ou **Mode manuel**. Aucun enregistrement ne commence avant ton choix. Fermer cette première fenêtre garde le mode manuel. Les trois interrupteurs de **Capture** sont ensuite mémorisés, même après un redémarrage de Windows. La question ne revient pas à chaque réunion.
 
 ![Les trois pistes au repos](images/Apercu-simulation.png)
 
 ## Avant la réunion
 
-Prévenir les participants et recueillir leur accord. Aucune invitation, notification aux autres ou synchronisation réseau n’est intégrée. Le micro Windows est inclus par défaut, indépendamment du bouton muet dans Teams ou Meet. Pour l’exclure, désactiver **Mon microphone** dans Capture. En mode automatique la détection utilise les sessions de micro et, sur le Web, les titres des fenêtres. Afficher l’onglet au début de la réunion. Une salle d’attente peut déclencher une capture et un appel en écoute seule peut être manqué. Les autres onglets d’un même navigateur peuvent être audibles. En mode manuel, toute la sortie sélectionnée est capturée.
+Prévenir les participants et recueillir leur accord. Aucune invitation, notification aux autres ou synchronisation réseau n’est intégrée. Pour exclure ta voix, désactive **Mon microphone** dans **Capture**. Le mode muet de SpokenMark ne modifie pas celui de l’appel. En mode automatique la détection utilise les sessions de micro et, sur le Web, les titres des fenêtres. Afficher l’onglet au début de la réunion. Une salle d’attente peut déclencher une capture et un appel en écoute seule peut être manqué. Les autres onglets d’un même navigateur peuvent être audibles. En mode manuel, toute la sortie sélectionnée est capturée.
+
+## Suivre le mode muet
+
+Dans **Capture**, **Suivre le mode muet** est activé par défaut, y compris après une mise à jour. Une fois la réunion détectée, SpokenMark lit les commandes accessibles de Teams pour Windows, de Teams sur le Web ou de Google Meet dans le navigateur ou en application web installée. Les libellés français et anglais sont reconnus. Aucun module complémentaire, appairage ou accès à ton compte n’est nécessaire.
+
+- **Muet en réunion** indique que ta voix est exclue de la piste micro et du mixage. La piste des participants continue. Dès que le micro est confirmé ouvert, la prise de son reprend au bon endroit.
+- **État inconnu** suspend aussi la piste micro. Affiche la fenêtre ou l’onglet de la réunion et ses commandes. Plusieurs appels ouverts, une fenêtre réduite ou un changement d’interface peuvent empêcher la lecture. Une alerte signale la première indisponibilité prolongée pendant un appel détecté.
+- Si tu démarres une capture manuelle sans réunion identifiée, la piste micro reste silencieuse. Pour enregistrer ta voix hors réunion, désactive **Suivre le mode muet** avant de démarrer. Dans ce mode, le micro peut enregistrer même si tu es en sourdine dans l’appel.
+
+Teste une courte réunion sur ton PC. Le micro Windows peut rester indiqué comme utilisé pendant le filtrage. Des bascules très brèves ou signalées tardivement par l’application peuvent échapper à la détection. Quelques syllabes peuvent manquer lors d’une transition. Pour un échange privé, coupe **Mon microphone** dans SpokenMark ou arrête l’enregistrement. La piste des participants peut contenir un retour de ta voix.
 
 ## Pendant et après
 

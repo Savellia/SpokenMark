@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
+
+// Only microphone samples bracketed by fresh, positive observations are eligible
+// for the stem and the mix. All positions share Capture's 16 kHz sample clock.
+internal enum MicState { Unknown, Muted, Open }
+internal sealed class MicTimeline {
+ internal const long MaxGap=16000*3/4;
+ sealed class Span { internal long first,end; }
+ readonly Queue<Span> ranges=new Queue<Span>();
+ Span current;
+ long last=-1,previousStart=-1,from;
+ MicState state;
+ internal MicState At(long now){
+  return last<0||now<last||now-previousStart>MaxGap?MicState.Unknown:state;
+ }
+ internal void Reset(){last=-1;state=MicState.Unknown;current=null;}
+ internal void Observe(MicState value,long start,long finish){
+  if(start<0||finish<start||start<last||finish-start>MaxGap){Reset();return;}
+  bool continued=value==MicState.Open&&At(finish)==MicState.Open&&finish-last<=MaxGap;
+  if(!continued){current=null;from=finish;}
+  else if(start>from){
+   if(current==null){current=new Span{first=from};ranges.Enqueue(current);}
+   current.end=start;
+  }
+  state=value;last=finish;previousStart=start;
+ }
+ internal bool Confirmed(long sample){
+  foreach(Span r in ranges){
+   if(r.first>sample)break;
+   if(sample<r.end)return true;
+  }
+  return false;
+ }
+ internal bool Ready(long now){return At(now)==MicState.Open&&current!=null;}
+ internal bool Accept(long now,long samples){return At(now)==MicState.Open&&now-samples>=from;}
+ internal void Filter(short[] audio,long first,int length){
+  long stop=first+length, cursor=first;
+  foreach(Span r in ranges){
+   if(r.end<=cursor)continue;
+   if(r.first>=stop)break;
+   if(r.first>cursor)Array.Clear(audio,(int)(cursor-first),(int)(r.first-cursor));
+   cursor=Math.Min(stop,r.end);
+   if(cursor==stop)break;
+  }
+  if(cursor<stop)Array.Clear(audio,(int)(cursor-first),(int)(stop-cursor));
+  while(ranges.Count>0&&ranges.Peek().end<=stop&&ranges.Peek()!=current)ranges.Dequeue();
+ }
+}
+
+// Run UI Automation outside the recorder. A provider can block for seconds.
+// The reader has no microphone handle, no meeting data directory and no network calls.
+internal sealed class MicWatcher : IDisposable {
+ readonly int pid;
+ readonly string app;
+ readonly Func<long> position;
+ readonly Action<MicState,long,long> report;
+ readonly ManualResetEvent stop=new ManualResetEvent(false);
+ readonly Thread thread;
+ internal MicWatcher(int root,string service,Func<long> clock,Action<MicState,long,long> publish){
+  pid=root;app=service;position=clock;report=publish;
+  thread=new Thread(Run){Name="Meeting mic monitor",IsBackground=true};
+  thread.Start();
+ }
+ void Run(){
+  long bound=0;
+  while(!stop.WaitOne(0)){
+   try{
+    using(var child=new Process()){
+     child.StartInfo=new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location,"--meeting-mic "+app+" "+pid){
+      WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory,UseShellExecute=false,CreateNoWindow=true,
+      RedirectStandardInput=true,RedirectStandardOutput=true
+     };
+     child.Start();
+     try{
+      while(!stop.WaitOne(0)){
+       long start=position();
+       child.StandardInput.WriteLine("?");
+       var read=child.StandardOutput.ReadLineAsync();
+       for(int n=0;n<40&&!read.IsCompleted&&!stop.WaitOne(50);n++){}
+       if(!read.IsCompleted||stop.WaitOne(0))break;
+       var answer=read.Result;
+       if(answer==null)break;
+       long window;
+       var state=MicState.Unknown;
+       if(answer.Length>2&&answer[1]==':'&&(answer[0]=='0'||answer[0]=='1')&&
+          long.TryParse(answer.Substring(2),NumberStyles.Integer,CultureInfo.InvariantCulture,out window)&&window!=0&&
+          (bound==0||bound==window)){
+        bound=window;
+        state=answer[0]=='1'?MicState.Open:MicState.Muted;
+       }
+       report(state,start,position());
+       if(stop.WaitOne(125))break;
+      }
+     }finally{
+      try{child.StandardInput.Close();}catch{}
+      try{if(!child.WaitForExit(200)&&!child.HasExited)child.Kill();}catch{}
+     }
+    }
+   }catch{}
+   if(stop.WaitOne(0))break;
+   long now=position();report(MicState.Unknown,now,now);
+   if(stop.WaitOne(1500))break;
+  }
+ }
+ public void Dispose(){stop.Set();if(thread.Join(650))stop.Dispose();}
+}

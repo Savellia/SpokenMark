@@ -26,10 +26,18 @@ This preview is available as source code. [Build SpokenMark for Windows](CONTRIB
 
 1. Keep the entire build output together in a folder you control. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply.
 2. Run **SpokenMark-Install.exe** to add Start menu and sign-in shortcuts for this Windows account. The installer uses the current folder in place. For a portable launch, open **SpokenMark.exe** directly.
-3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Enable with my microphone** or **Manual mode**. Automatic capture waits for an explicit choice. Both switches are remembered across restarts. Muting yourself in Teams or Meet does not mute the independent microphone track. Windows microphone access is required.
+3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Enable with my microphone** or **Manual mode**. Automatic capture waits for an explicit choice. Your choices are remembered across restarts. Windows microphone access is required.
 4. Open **Record** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quit SpokenMark**.
 
 Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Windows audio stack. Detection depends on the client and browser exposing audio sessions. When application capture stays silent, output capture may include notifications and other audio. Test a short meeting on your own setup.
+
+## Follow the meeting mute button
+
+**Record → Follow meeting mute** is on by default for new and existing installations. During a detected call, SpokenMark uses Windows accessibility controls to check the microphone button in Teams for Windows, Teams on the web or Google Meet in a browser or installed web app. It recognizes English and French controls. No extension, pairing or additional account permission is required.
+
+- **Muted in call** or **Unknown** keeps the local microphone silent in both its track and the mix. Incoming audio continues. When the control shows that the microphone is back on, recording of your voice resumes automatically. Turning off **My microphone** always takes priority.
+- If the control disappears, bring the meeting window or tab back into view. A minimized window, another tab, conflicting calls or a changed interface can prevent detection. A manual recording without an identified meeting also keeps the microphone silent. For independent voice recording, turn off **Follow meeting mute** before recording. This will capture your mic even when muted in a meeting.
+- **Test your setup first.** Windows can continue to show the mic in use. The app filters the captured signal locally. Brief mute changes between checks or delayed controls can be missed, and a short piece of speech at a transition can be lost. For private conversations, turn off **My microphone** in SpokenMark or stop recording. Audio returned through speakers or loopback can still be recorded.
 
 ## Try it in three steps
 

@@ -42,7 +42,7 @@ Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-
 **Record → Follow meeting mute** is on by default. Upgrades preserve explicit choices, including manual mode and an independent mic. SpokenMark reads English and French call controls through Windows accessibility.
 
 - Browser window titles are matched to the process using audio. If the meeting starts without a microphone session, audible playback and verified live call controls can trigger recording. There is no local voice track content until an input is available and the mic is confirmed on. Silent calls or hidden controls can delay detection.
-- Windows accessibility events trigger a fresh check of the microphone and leave buttons, with regular polling as a fallback. SpokenMark also checks a floating call window when it can link it to the original meeting.
+- Windows accessibility events trigger a fresh check of the microphone and leave buttons, with regular polling as a fallback. SpokenMark can recheck a minimized Meet window when Windows still exposes the same controls on the selected meeting page. It also checks a floating call window when it can link it to the original meeting.
 - **Muted in call** or **Unknown** keeps the local microphone silent in both its track and the mix. Incoming audio continues. When the control shows that the microphone is back on, recording of your voice resumes automatically. Turning off **My microphone** always takes priority.
 - Keep Meet in its own browser window with the meeting tab selected while you work elsewhere. Switching tabs can hide the controls even with picture-in-picture. A minimized window, conflicting calls or a changed interface can also prevent detection. If tracking is lost, the app header and tray icon turn amber until the status is stable again. Bring the meeting window or tab back into view. A manual recording without an identified meeting also keeps the microphone silent. For independent voice recording, turn off **Follow meeting mute** before recording. This will capture your mic even when muted in a meeting.
 - **Test your setup first.** Windows can continue to show the mic in use. The app filters the captured signal locally. Brief mute changes between checks or delayed controls can be missed, and a short piece of speech at a transition can be lost. For private conversations, turn off **My microphone** in SpokenMark or stop recording. Audio returned through speakers or loopback can still be recorded.
@@ -55,7 +55,11 @@ Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-
 
 **Record.** Get everyone’s permission before the call. With **Automatic recording** on, just join the meeting. To check the audio, open **Record** and watch **Participants** and **My microphone**. **Mix** combines both tracks. **Participants** is a group channel. The app does not identify individual speakers.
 
+Audio writes run independently of the dashboard. SpokenMark warns after eight seconds without a confirmed write across the tracks. Silence still counts as progress.
+
 **Read.** Open **Transcripts** to follow progress. Whisper Large v3 Turbo runs locally. French and English can alternate. Short switches, overlapping voices, names and accents can produce errors. Verify important passages against the original audio.
+
+When RAM is low, completed meetings can use two CPU threads with the same model if Windows has enough memory headroom. Transcription can slow down or pause. The queue keeps completed passages and retries automatically.
 
 **Find.** Press **Ctrl+K**, select **Meaning FR / EN** and search for “Who will send the invoice?” The first match below is “I will forward the new invoice tomorrow.” Open the result to see the context and play the passage. All screenshots use synthetic data.
 

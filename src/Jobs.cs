@@ -28,27 +28,50 @@ static class Speech {
  }
  [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MemoryInfo m);
  [DllImport("kernel32.dll")] static extern bool QueryUnbiasedInterruptTime(out ulong ticks);
- static double AwakeSeconds(){
+ internal static double AwakeSeconds(){
   ulong ticks;return QueryUnbiasedInterruptTime(out ticks)?ticks/10000000.0:Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency;
  }
- static bool HasRoom(bool warm){
-  var m=new MemoryInfo{size=(uint)Marshal.SizeOf(typeof(MemoryInfo))};
-  if(!GlobalMemoryStatusEx(ref m))return true;
-  // Distinct start/stop thresholds prevent reloading the model after every passage.
-  return warm?(m.free>>20)>=512&&(m.available>>20)>=768:
-              (m.free>>20)>=2200&&(m.available>>20)>=3072;
+ internal enum Budget { Wait,Normal,Economy }
+ static bool economy;
+ static readonly HashSet<string> deferred=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+ internal static Budget Plan(ulong physical,ulong free,ulong commit,bool warm,bool reduced,bool recording){
+  if(warm){
+   if(free<512||commit<768||reduced&&recording)return Budget.Wait;
+   return reduced?Budget.Economy:Budget.Normal;
+  }
+  if(free>=2200&&commit>=3072)return Budget.Normal;
+  // Only for completed calls. Keep the same weights and decoding options.
+  // Allow some paging only on systems with substantial commit headroom.
+  if(!recording&&physical>=8192&&free>=1024&&commit>=5120)return Budget.Economy;
+  return Budget.Wait;
  }
- static bool Ready(string dir){
-  if(HasRoom(local!=null))return true;
+ static bool Recording(){
+  try{
+   foreach(string d in Directory.GetDirectories(Root))
+    if((File.GetAttributes(d)&FileAttributes.ReparsePoint)==0&&File.Exists(PathIn(d,"capture.lock"))&&Live(d))return true;
+   return false;
+  }catch{return true;}
+ }
+ static Budget Room(bool warm,bool live){
+  var m=new MemoryInfo{size=(uint)Marshal.SizeOf(typeof(MemoryInfo))};
+  if(!GlobalMemoryStatusEx(ref m))return Budget.Wait;
+  var plan=Plan(m.physical>>20,m.free>>20,m.available>>20,warm,economy,live);
+  return plan==Budget.Economy&&Recording()?Budget.Wait:plan;
+ }
+ static bool Ready(string dir,bool live){
+  var plan=Room(local!=null,live);
+  if(plan!=Budget.Wait){
+   economy=plan==Budget.Economy;
+   deferred.Remove(dir);
+   Mode(live);
+   return true;
+  }
+  // Yield the reader, audio handle and decoder. Never hold the entire queue
+  // behind an in-place wait in the middle of a WAV file.
   Release();
-  Save(PathIn(dir,"etat.txt"),"Mémoire faible • reprise automatique");
-  do{
-   for(int i=0;i<15;i++){
-    if(Paused(dir)||!File.Exists(PathIn(dir,"pending"))){pauseRequested=true;return false;}
-    Thread.Sleep(1000);
-   }
-  }while(!HasRoom(false));
-  return true;
+  deferred.Add(dir);pauseRequested=true;
+  SetState(PathIn(dir,"etat.txt"),"Mémoire faible • reprise automatique");
+  return false;
  }
  static void SetState(string path,string value){
   if(!File.Exists(path)||MeetingVault.ReadText(path)!=value)Save(path,value);
@@ -89,7 +112,7 @@ static class Speech {
    try{if(!mutex.WaitOne(5000))return;}catch(AbandonedMutexException){}
    try{
     while(true){
-     bool more=false,waitForAudio=false;
+     bool more=false,waitForAudio=false,waitForMemory=false;
      foreach(var d in Directory.GetDirectories(Root)){
       string flag=PathIn(d,"pending"),state=PathIn(d,"etat.txt");
       if(!File.Exists(flag)||Paused(d))continue;
@@ -105,7 +128,9 @@ static class Speech {
         File.Delete(PathIn(d,"capture.lock"));
        }
        if(!live&&AudioFiles.Mix(d)==null)throw new IOException("Fichier audio manquant");
+       if(deferred.Contains(d)&&!Ready(d,live)){waitForMemory=true;continue;}
        ProcessAudio(d,live);
+       waitForMemory|=deferred.Contains(d);
        if(pauseRequested||Paused(d)){Release();continue;}
        if(live)continue;
        Release();
@@ -125,8 +150,8 @@ static class Speech {
       }
      }
      if(!more)return;
-     if(local!=null&&(lastDecode.Elapsed.TotalSeconds>=35||!HasRoom(true)))Release();
-     if(waitForAudio)Thread.Sleep(3200);
+     if(local!=null&&(lastDecode.Elapsed.TotalSeconds>=35||Room(true,waitForAudio)==Budget.Wait))Release();
+     if(waitForAudio||waitForMemory)Thread.Sleep(waitForAudio?3200:5000);
     }
    }finally{Release();mutex.ReleaseMutex();}
   }
@@ -147,8 +172,8 @@ static class Speech {
 #if TEST
   available=true;
 #endif
-  string newDev=!available||failedNative||mode=="Référence"?"Référence":failedGpu||mode=="CPU"?"native":"GPU";
-  int newJobs=live?3:5;
+  string newDev=!available||failedNative||mode=="Référence"?"Référence":economy||failedGpu||mode=="CPU"?"native":"GPU";
+  int newJobs=economy?2:live?3:5;
   if(device!=newDev||jobs!=newJobs){Release();device=newDev;jobs=newJobs;}
  }
  static void Decode(string wav,string output,bool live){
@@ -244,6 +269,7 @@ static class Speech {
  }
  public static void Run(string d){try{ProcessAudio(d,false);}finally{Release();}}
  static void ProcessAudio(string d,bool live){
+  if(local==null)economy=false;
   Mode(live);pauseRequested=false;
   bool rescue=File.Exists(PathIn(d,"secours.wav"));
   int offset=rescue?int.Parse(File.ReadAllText(PathIn(d,"offset.txt"))):0;
@@ -289,14 +315,14 @@ static class Speech {
       string part=prefix+suffix+".auto2.srt."+at,cache=part+".srt";
       if(!File.Exists(cache)){
        if(live&&decoded>=1)break;
-       if(!Ready(d))return;
+       if(!Ready(d,live))return;
        var eta=coverage>0?(" • ≈ "+Math.Max(1,(int)Math.Ceiling(spent*(length-at)/coverage/60))+" min"):"";
-       Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(at*100/length)+" % • "+device+eta);
+       Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(at*100/length)+" % • "+(economy?"CPU éco":device)+eta);
        string audio=part+".wav",draft=part+".writing";
        double started=AwakeSeconds();
        try{
         using(var writer=new WaveFileWriter(audio,r.WaveFormat))writer.Write(data,0,n);
-        Decode(audio,draft,live);Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(r.Position*100/length)+" % • "+device+eta);
+        Decode(audio,draft,live);Save(state,(live?"Direct":"Transcription")+" • "+who+" • "+(r.Position*100/length)+" % • "+(economy?"CPU éco":device)+eta);
         var text=File.ReadAllText(draft+".srt");
         AddLines(new List<Line>(),text,who,at,offset,rescue,track);
         if(MeetingVault.Protected(d)){MeetingVault.WriteText(cache,text,false);File.Delete(draft+".srt");}

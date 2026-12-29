@@ -116,6 +116,18 @@ static class PolicyTests {
    !MeetingControls.Origin("Teams","https://meet.google.com/")&&!MeetingControls.Origin("Meet",null),"Verified meeting origins only");
   string exampleCall="https://meet.google.com/"+new string('a',3)+"-"+new string('b',4)+"-"+new string('c',3);
   string meetKey=MeetingControls.PageKey("Meet",exampleCall+"?source=fixture");
+  Check(MeetingControls.AcquirePair("Meet",meetKey,meetKey,MicState.Open,MicState.Open)&&
+    !MeetingControls.AcquirePair("Meet",meetKey,meetKey,MicState.Muted,MicState.Open)&&
+    !MeetingControls.AcquirePair("Meet",meetKey,meetKey+"x",MicState.Open,MicState.Open)&&
+    !MeetingControls.AcquirePair("Teams",meetKey,meetKey,MicState.Open,MicState.Open),
+    "Initial Meet window and floating toolbar require an exact matching call and state");
+  for(int mask=0;mask<64;mask++){
+   bool ok=MeetingControls.MinimizedPair((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,
+    (mask&16)!=0,(mask&32)!=0,meetKey,meetKey);
+   if(ok!=(mask==63))throw new Exception("Untrusted minimized controls "+mask);
+  }
+  Check(!MeetingControls.MinimizedPair(true,true,true,true,true,true,meetKey,meetKey+"x"),
+   "Minimized Meet rejects hidden tabs, changed controls, missing context and wrong calls (65 combinations)");
   Check(MeetingControls.SameCall("Meet",meetKey,MeetingControls.PageKey("Meet",exampleCall+"#fixture")),"Same Meet call in a floating window");
   Check(!MeetingControls.SameCall("Meet",meetKey,meetKey.Replace("bbbb","dddd"))&&
         !MeetingControls.SameCall("Meet","meet.google.com","meet.google.com")&&
@@ -250,12 +262,62 @@ static class PolicyTests {
    }
   }finally{Speech.Root=prior;}
  }
+ static void Reliability(){
+  Check(Dashboard.AnimateCapture(true,FormWindowState.Normal,0,true)&&
+   Dashboard.AnimateCapture(true,FormWindowState.Maximized,0,true)&&
+   !Dashboard.AnimateCapture(true,FormWindowState.Minimized,0,true)&&
+   !Dashboard.AnimateCapture(false,FormWindowState.Normal,0,true)&&
+   !Dashboard.AnimateCapture(true,FormWindowState.Normal,1,true)&&
+   !Dashboard.AnimateCapture(true,FormWindowState.Normal,0,false),"Animate only the visible recording page after restore");
+  var health=new WriteHealth(0);
+  for(long i=1000;i<=7200000;i+=1000){
+   if(health.Check(i))throw new Exception("False write stall");
+   health.Commit(i);
+  }
+  Check(!health.Check(7207999)&&health.Check(7208000)&&!health.Check(7210000)&&health.Stalled,
+    "Two hours of progress followed by one alert after 8 seconds");
+  health.Commit(7212000);
+  Check(!health.Stalled&&!health.Check(7212001)&&health.Check(7220000),"Recovery rearms the write alert");
+  var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"write-tests");Directory.CreateDirectory(path);
+  using(var output=new CaptureOutput(Path.Combine(path,"short.wav"))){
+   output.Write(new byte[320],320);
+   output.Verify(160);
+   bool rejected=false;try{output.Verify(161);}catch(IOException){rejected=true;}
+   Check(rejected,"A single short PCM track cannot count as a successful flush");
+  }
+  int alerts=0;long committed;
+  using(var capture=new Capture(Path.Combine(path,"mix.wav"))){
+   capture.Add(null);capture.Add(null);capture.StartWriting(delegate{System.Threading.Interlocked.Increment(ref alerts);});
+   var timer=Stopwatch.StartNew();
+   while(capture.Bytes<192000&&timer.ElapsedMilliseconds<6500)System.Threading.Thread.Sleep(60);
+   Check(capture.Bytes>=192000&&!capture.Stalled&&alerts==0&&capture.error==null,"Silent PCM keeps growing without dashboard ticks");
+   committed=capture.Bytes;
+  }
+  long size=new FileInfo(Path.Combine(path,"mix.wav")).Length;
+  Check(size>committed/3&&new FileInfo(Path.Combine(path,"micro.wav")).Length==size&&
+    new FileInfo(Path.Combine(path,"participants.wav")).Length==size,"Writer shutdown preserves all three lengths");
+  Check(Speech.Plan(16384,2200,3072,false,false,true)==Speech.Budget.Normal&&
+    Speech.Plan(16384,1300,6000,false,false,false)==Speech.Budget.Economy,
+    "Standard start and lower-memory CPU after a call");
+  Check(Speech.Plan(16384,1300,6000,false,false,true)==Speech.Budget.Wait&&
+    Speech.Plan(16384,1300,6000,true,true,true)==Speech.Budget.Wait&&
+    Speech.Plan(4096,1300,6000,false,false,false)==Speech.Budget.Wait,
+    "Never start or keep the economy decoder during capture or on a small PC");
+  Check(Speech.Plan(16384,1023,6000,false,false,false)==Speech.Budget.Wait&&
+    Speech.Plan(16384,1300,5119,false,false,false)==Speech.Budget.Wait&&
+    Speech.Plan(16384,3000,3071,false,false,false)==Speech.Budget.Wait,
+    "Reject physical and commit pressure before loading Whisper");
+  Check(Speech.Plan(16384,512,768,true,false,true)==Speech.Budget.Normal&&
+    Speech.Plan(16384,511,768,true,false,false)==Speech.Budget.Wait&&
+    Speech.Plan(16384,1800,767,true,true,false)==Speech.Budget.Wait,
+    "Warm engine hysteresis and critical pressure release");
+ }
  public static void Run(){
   Application.EnableVisualStyles();
   Cues();ReleaseChecks();
   Speech.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixtures");
   Directory.CreateDirectory(Speech.Root);
-  MuteTests();DeleteTests();
+  MuteTests();Reliability();DeleteTests();
   Check(CaptureChoice.Follow,"Sync defaults on without changing existing consent");
   CaptureChoice.SetFollow(false);Check(!CaptureChoice.Follow,"Explicit independent microphone persists");
   CaptureChoice.SetFollow(true);Check(CaptureChoice.Follow,"Reenable sync");

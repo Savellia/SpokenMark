@@ -201,6 +201,6 @@ internal static class Lang {
    .Replace("Analyse","Analyzing").Replace("Moi","Me").Replace("Vérification FLAC","Checking FLAC")
    .Replace("En attente","Waiting").Replace("En direct","Live").Replace("Direct","Live")
    .Replace("attente de parole","waiting for speech").Replace("Chiffrement local","Encrypting locally")
-   .Replace("Échec","Failed").Replace("Mémoire faible","Low memory").Replace("reprise automatique","auto resume");
+   .Replace("Échec","Failed").Replace("Mémoire faible","Low memory").Replace("reprise automatique","auto resume").Replace("CPU éco","Low-memory CPU");
  }
 }

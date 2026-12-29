@@ -34,9 +34,11 @@ internal static class MeetingControls {
    case "unmute":case "réactiver le son":case "activer le son":return MicState.Muted;
    case "mute microphone":case "mute mic":case "mute my mic":case "mute your microphone":
    case "turn off microphone":case "turn microphone off":case "turn off mic":case "mute your mic":case "mute my microphone":
+   case "turn off your microphone":case "turn off your mic":case "couper mon micro":case "couper mon microphone":
    case "désactiver le microphone":case "désactiver le micro":case "désactiver mon micro":
    case "couper le micro":case "couper le microphone":case "couper le son du micro":
    case "désactiver le son du microphone":case "désactiver le son du micro":return MicState.Open;
+   case "turn on your microphone":case "turn on your mic":case "activer mon microphone":case "réactiver mon micro":return MicState.Muted;
    case "mute":case "couper le son":case "désactiver le son":
     if(service=="Meet"&&Regex.IsMatch(text,@"(?:ctrl|control)\s*\+\s*d\s*[\)\]]?$"))return MicState.Open;
     if(service=="Teams"&&(MicId(Clean(id))||Regex.IsMatch(text,@"(?:shift|maj|majuscule)\s*\+\s*m\s*[\)\]]?$")))return MicState.Open;
@@ -120,6 +122,16 @@ internal static class MeetingControls {
   if(!linked||small==MicState.Unknown||(main!=MicState.Unknown&&main!=small))return MicState.Unknown;
   return small;
  }
+ // Some browsers mark the entire document offscreen on minimize. Only a
+ // previously visible pair of controls in that same selected Meet document
+ // can be re-read in this state. A hidden tab is never proof of an open mic.
+ internal static bool MinimizedPair(bool iconic,bool selected,bool pageHidden,
+     bool micHidden,bool leaveHidden,bool sameControls,string original,string current){
+  return iconic&&selected&&pageHidden&&micHidden&&leaveHidden&&sameControls&&SameCall("Meet",original,current);
+ }
+ internal static bool AcquirePair(string service,string primary,string pip,MicState a,MicState b){
+  return service=="Meet"&&SameCall(service,primary,pip)&&a!=MicState.Unknown&&a==b;
+ }
  static CacheRequest Properties(){
   var r=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.Full};
   r.Add(AutomationElement.NativeWindowHandleProperty);
@@ -129,6 +141,22 @@ internal static class MeetingControls {
  }
  static string Address(AutomationElement page){
   return page.GetCurrentPropertyValue(ValuePattern.ValueProperty,true) as string;
+ }
+ // Only use the top-level page. Embedded documents must neither disable
+ // an otherwise valid meeting nor supply its microphone/leave controls.
+ static readonly TreeWalker docTree=new TreeWalker(documents);
+ static AutomationElement MainPage(AutomationElement root,out bool nested){
+  var docs=root.FindAll(TreeScope.Descendants,documents);
+  nested=docs.Count>1;
+  if(!nested)return docs.Count==1?docs[0]:null;
+  AutomationElement top=null;
+  foreach(AutomationElement page in docs){
+   var parent=docTree.GetParent(page);
+   if(parent!=null&&parent.Current.ControlType==ControlType.Document)continue;
+   if(top!=null)return null;
+   top=page;
+  }
+  return top;
  }
  static bool SeveralTabs(AutomationElement root){
   int count=0;
@@ -146,7 +174,7 @@ internal static class MeetingControls {
  // action, availability, hang-up control and (for a browser) the document origin.
  sealed class View {
   internal IntPtr h;
-  internal bool small,iconic;
+  internal bool small,iconic,nested,continuation;
   internal string key="";
   internal AutomationElement page,microphone,leave;
   internal MicState result;
@@ -157,13 +185,18 @@ internal static class MeetingControls {
    if(refresh){
     var mic=microphone.GetUpdatedCache(request).Cached;
     var exit=leave.GetUpdatedCache(request).Cached;
-    if(!mic.IsOffscreen)bar.Add(mic.Name,mic.AutomationId,mic.IsEnabled);
-    if(!exit.IsOffscreen)bar.Add(exit.Name,exit.AutomationId,exit.IsEnabled);
+    bool minimized=continuation&&mic.IsOffscreen&&exit.IsOffscreen&&page.Current.IsOffscreen;
+    if(!mic.IsOffscreen||minimized)bar.Add(mic.Name,mic.AutomationId,mic.IsEnabled);
+    if(!exit.IsOffscreen||minimized)bar.Add(exit.Name,exit.AutomationId,exit.IsEnabled);
    }else using(request.Activate()){
     foreach(AutomationElement element in page.FindAll(TreeScope.Descendants,buttons)){
      var b=element.Cached;
      // Owned tool windows can also occur in their owner's UIA subtree.
-     if(b.IsOffscreen||(b.NativeWindowHandle!=0&&GetAncestor(new IntPtr(b.NativeWindowHandle),2)!=h))continue;
+     if((b.IsOffscreen&&!continuation)||(b.NativeWindowHandle!=0&&GetAncestor(new IntPtr(b.NativeWindowHandle),2)!=h))continue;
+     if(nested){
+      var test=new Buttons(service);
+      if(test.Add(b.Name,b.AutomationId,b.IsEnabled)==0||!Automation.Compare(docTree.GetParent(element),page))continue;
+     }
      int kind=bar.Add(b.Name,b.AutomationId,b.IsEnabled);
      if(kind==1)microphone=element;
      if(kind==2)leave=element;
@@ -231,7 +264,7 @@ internal static class MeetingControls {
   readonly Binding binding=new Binding();
   readonly System.Diagnostics.Stopwatch age=new System.Diagnostics.Stopwatch();
   string key="";
-  View main,mini;
+  View main,mini,visibleMeet;
   List<IntPtr> known;
   internal Reader(int id,string app){
    pid=id;service=app;process=Detect.Name(pid);
@@ -260,12 +293,25 @@ internal static class MeetingControls {
    if(root==null||root.Current.ProcessId!=pid)throw new InvalidOperationException();
    v.page=root;
    if(!native){
-    var docs=root.FindAll(TreeScope.Descendants,documents);
-    if(docs.Count!=1)return null;
-    v.page=docs[0];v.key=PageKey(service,Address(v.page));
+    if(service=="Meet"){
+     v.page=MainPage(root,out v.nested);
+     if(v.page==null)return null;
+    }else{
+     var docs=root.FindAll(TreeScope.Descendants,documents);
+     if(docs.Count!=1)return null;
+     v.page=docs[0];
+    }
+    v.key=PageKey(service,Address(v.page));
     if(v.key==""||SeveralTabs(root))return null;
+    v.continuation=service=="Meet"&&v.iconic&&h==Primary&&visibleMeet!=null&&
+      Eligible(h)&&SameCall("Meet",key,v.key)&&Automation.Compare(visibleMeet.page,v.page)&&v.page.Current.IsOffscreen;
    }
    v.Read(service,request,false);
+   if(v.continuation&&!MinimizedPair(v.iconic,Eligible(h),v.page.Current.IsOffscreen,
+      v.microphone!=null&&v.microphone.Current.IsOffscreen,v.leave!=null&&v.leave.Current.IsOffscreen,
+      Identical(visibleMeet,v),key,v.key)){
+    v.continuation=false;v.microphone=null;v.leave=null;v.result=MicState.Unknown;v.call=false;
+   }
    if(!Valid(v))throw new InvalidOperationException();
    return v;
   }
@@ -274,13 +320,14 @@ internal static class MeetingControls {
    if(a.h!=b.h||!a.Usable||!b.Usable)return false;
    try{return Automation.Compare(a.microphone,b.microphone)&&Automation.Compare(a.leave,b.leave)&&Automation.Compare(a.page,b.page);}catch{return false;}
   }
-  void Forget(){known=null;main=null;mini=null;signals.Clear();}
+  void Forget(){known=null;main=null;mini=null;visibleMeet=null;signals.Clear();}
   internal MicState Read(){
    int before=signals.Revision;
    MicState value=MicState.Unknown;
    try{
     if(!native&&Detect.Match(process,service=="Meet"?"Google Meet":"Microsoft Teams")!=service)return value;
     if(Window!=0&&!Owned(pid,Primary)){Forget();return value;}
+    if(visibleMeet!=null&&(!IsWindowVisible(Primary)||!Eligible(Primary)))visibleMeet=null;
     var list=Windows();
     bool fast=!signals.Rebuild&&known!=null&&list.Count==known.Count&&age.ElapsedMilliseconds<2500;
     if(fast)foreach(var h in list)if(!known.Contains(h)){fast=false;break;}
@@ -288,7 +335,7 @@ internal static class MeetingControls {
     if(fast){
      foreach(var v in new[]{main,mini})if(v!=null){
       v.Read(service,request,true);
-      if(!Valid(v)||!v.Usable){Forget();return MicState.Unknown;}
+      if(!Valid(v)||!v.Usable||(v.continuation&&visibleMeet==null)){Forget();return MicState.Unknown;}
      }
     }else{
      View a=null,b=null;
@@ -314,7 +361,7 @@ internal static class MeetingControls {
      if(a!=null&&Window!=0&&!native&&a.key!=key){Forget();return MicState.Unknown;}
      // Never acquire a new call from a floating toolbar alone.
      if(Window==0){
-      if(a==null||!a.Usable||b!=null){Forget();return MicState.Unknown;}
+      if(a==null||!a.Usable||(b!=null&&!AcquirePair(service,a.key,b.key,a.result,b.result))){Forget();return MicState.Unknown;}
       key=a.key;
      }
      if(a==null&&b==null){Forget();return MicState.Unknown;}
@@ -330,13 +377,15 @@ internal static class MeetingControls {
      // A floating window is never a new primary. Require a native owner or
      // two agreeing controls in the same Teams process. Browser PiP needs
      // the exact call identity from a trusted document on both surfaces.
-     bool linked=Window!=0&&(native?
+     bool linked=Window==0?
+       main!=null&&AcquirePair(service,main.key,mini.key,main.result,mini.result):native?
        GetWindow(mini.h,4)==Primary||(main!=null&&main.Usable&&main.iconic):
-       SameCall(service,key,mini.key));
+       SameCall(service,key,mini.key);
      value=Pair(linked,value,mini.result);
     }
     if(signals.Revision!=before)return MicState.Unknown;
     if(value==MicState.Unknown)known=null;
+    else if(service=="Meet"&&main!=null&&main.Usable&&!main.iconic&&!main.small)visibleMeet=main;
     return binding.Resolve(1,main!=null?main.h:Primary,value);
    }catch{Forget();return MicState.Unknown;}
   }

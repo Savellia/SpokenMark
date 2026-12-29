@@ -212,13 +212,44 @@ class Track {
   end=start+count;
  }
 }
+// The UI clock, peak levels and directory entry sizes are not proof that
+// a microphone stem (or either of the other files) is still being written.
+sealed class CaptureOutput:IDisposable {
+ readonly FileStream stream;
+ readonly WaveFileWriter writer;
+ readonly long header;
+ internal CaptureOutput(string path){
+  stream=new FileStream(path,FileMode.Create,FileAccess.ReadWrite,FileShare.Read);
+  try{
+   writer=new WaveFileWriter(stream,new WaveFormat(16000,16,1));
+   header=stream.Position;
+  }catch{stream.Dispose();throw;}
+ }
+ internal void Write(byte[] data,int count){writer.Write(data,0,count);}
+ internal void Verify(long samples){
+  writer.Flush();
+  if(stream.Length!=header+2*samples)throw new IOException(Lang.T("Piste audio incomplète.","Incomplete audio track."));
+ }
+ public void Dispose(){writer.Dispose();}
+}
+sealed class WriteHealth {
+ long last;
+ int alarm;
+ internal WriteHealth(long now){last=now;}
+ internal void Commit(long now){System.Threading.Interlocked.Exchange(ref last,now);System.Threading.Interlocked.Exchange(ref alarm,0);}
+ internal bool Check(long now){
+  return now-System.Threading.Interlocked.Read(ref last)>=8000&&System.Threading.Interlocked.Exchange(ref alarm,1)==0;
+ }
+ internal bool Stalled{get{return System.Threading.Volatile.Read(ref alarm)!=0;}}
+}
 class Capture : IDisposable {
-  WaveFileWriter file;
- Dictionary<Track,WaveFileWriter> stems=new Dictionary<Track,WaveFileWriter>();
+ CaptureOutput file;
+ Dictionary<Track,CaptureOutput> stems=new Dictionary<Track,CaptureOutput>();
  AppAudio loop;
  string directory;
  public volatile string warning="";
-  public long Bytes{get{return written*2*(1+stems.Count);}}
+ long verified;
+ public long Bytes{get{return System.Threading.Interlocked.Read(ref verified);}}
  public string micName=Lang.T("Non inclus","Not included");
  static int Scale(int value,int peak){return (int)(value*32767L/peak);}
  public int[] ReadPeaks(long start){
@@ -365,12 +396,12 @@ class Capture : IDisposable {
  public volatile string error;
  public TimeSpan Time{get{return clock.Elapsed;}}
  public Capture(string path){
-  directory=Path.GetDirectoryName(Path.GetFullPath(path));file=new WaveFileWriter(path,new WaveFormat(16000,16,1));clock.Start();
+  directory=Path.GetDirectoryName(Path.GetFullPath(path));file=new CaptureOutput(path);clock.Start();
  }
  public Track Add(WasapiCapture d){
     Track t=new Track();
   string stem=tracks.Count==0?"participants.wav":"micro.wav";
-  stems.Add(t,new WaveFileWriter(Path.Combine(directory,stem),new WaveFormat(16000,16,1)));
+  stems.Add(t,new CaptureOutput(Path.Combine(directory,stem)));
   tracks.Add(t);
   if(d==null)return t;
   devices.Add(d);
@@ -385,13 +416,13 @@ class Capture : IDisposable {
  readonly int[] mix=new int[16000];
  readonly short[] pcm=new short[16000],silence=new short[16000];
  readonly byte[] encoded=new byte[32000];
- void WriteBlock(WaveFileWriter writer,short[] from,int n){
+ void WriteBlock(CaptureOutput writer,short[] from,int n){
   Buffer.BlockCopy(from,0,encoded,0,n*2);
-  writer.Write(encoded,0,n*2);
+  writer.Write(encoded,n*2);
  }
  public void Flush(long limit){
   lock(gate){
-   if(limit<=written)return;
+   if(file==null||limit<=written||writeFailed)return;
    while(written<limit){
     int n=(int)Math.Min(16000,limit-written);
     Array.Clear(mix,0,n);
@@ -405,11 +436,35 @@ class Capture : IDisposable {
     for(int j=0;j<n;j+=800){int end=Math.Min(n,j+800);int peak=32767;for(int i=j;i<end;i++)peak=Math.Max(peak,Math.Abs(mix[i]));for(int i=j;i<end;i++)pcm[i]=(short)Scale(mix[i],peak);}
     WriteBlock(file,pcm,n);written+=n;
    }
-   file.Flush();foreach(var stem in stems.Values)stem.Flush();
+   file.Verify(written);foreach(var stem in stems.Values)stem.Verify(written);
+   System.Threading.Interlocked.Exchange(ref verified,written*2*(1+stems.Count));
+   if(health!=null)health.Commit(AwakeMs());
   }
  }
- public void Tick(){Flush((clock.ElapsedMilliseconds/1000-1)*16000);}
+ static long AwakeMs(){return (long)(Speech.AwakeSeconds()*1000);}
+ System.Threading.Timer writerTimer;
+ WriteHealth health;
+ volatile bool stopping,writeFailed;
+ int writing;
+ public bool Stalled{get{return health!=null&&health.Stalled;}}
+ // A second callback can still signal a stalled write while the first is in
+ // the filesystem. Only one callback may advance the PCM timeline at a time.
+ public void StartWriting(Action warn){
+  health=new WriteHealth(AwakeMs());
+  writerTimer=new System.Threading.Timer(delegate{
+   if(stopping||writeFailed)return;
+   if(health.Check(AwakeMs())&&!stopping){try{warn();}catch{}}
+   if(System.Threading.Interlocked.Exchange(ref writing,1)!=0)return;
+   try{
+    if(!stopping)Flush((clock.ElapsedMilliseconds/1000-1)*16000);
+   }catch(Exception e){
+    writeFailed=true;error=Lang.T("Écriture audio impossible. ","Audio write failed. ")+e.Message;
+   }finally{System.Threading.Interlocked.Exchange(ref writing,0);}
+  },null,1000,500);
+ }
  public void Dispose(){
+  stopping=true;
+  if(writerTimer!=null)writerTimer.Dispose();
   clock.Stop();
   if(observer!=null)observer.Dispose();
   try{if(loop!=null)loop.Dispose();foreach(var d in devices)d.Dispose();}
@@ -489,7 +544,7 @@ class Dashboard:SpokenForm {
   if(visible&&hiddenStart){hiddenStart=false;if(!IsHandleCreated)CreateHandle();visible=false;}
   base.SetVisibleCore(visible);
  }
- void OpenPanel(){Show();WindowState=FormWindowState.Normal;Activate();}
+ void OpenPanel(){Show();WindowState=FormWindowState.Normal;UpdateScopeTimer();Activate();}
  string MicDescription(){
   string status=rec.MicStatus;
   if(status=="")return Lang.T("Micro actif","Mic on");
@@ -559,6 +614,10 @@ class Dashboard:SpokenForm {
  void UpdateLive(){
   if(head==null)return;
   bool active=rec!=null;
+  if(active&&rec.Stalled){
+   head.live.BackColor=Ui.Red;head.live.ForeColor=Color.White;
+   head.live.Text=Lang.T("⚠  Écriture","⚠  Write stalled");return;
+  }
   if(active&&warnedUnknown){
    head.live.BackColor=Color.FromArgb(255,235,195);
    head.live.ForeColor=Color.FromArgb(122,63,0);
@@ -569,12 +628,21 @@ class Dashboard:SpokenForm {
   head.live.ForeColor=active?Ui.Red:Ui.Muted;
   head.live.Text=active?(tabs.SelectedIndex==0?Lang.T("●    En cours","●    Recording"):"●    "+rec.Time.ToString(@"hh\:mm\:ss")):auto.Checked?Lang.T("●    En veille","●    Standby"):Lang.T("Mode manuel","Manual mode");
  }
+ internal static bool AnimateCapture(bool visible,FormWindowState state,int page,bool recording){
+  return visible&&state!=FormWindowState.Minimized&&page==0&&recording;
+ }
+ void UpdateScopeTimer(){
+  if(exiting||IsDisposed||tabs==null)return;
+  bool run=AnimateCapture(Visible,WindowState,tabs.SelectedIndex,rec!=null);
+  if(run&&!animate.Enabled)scope.UpdateScope(rec,mic.Checked);
+  animate.Enabled=run;
+ }
  void ViewChanged(){
   if(exiting||IsDisposed||tabs==null||head==null)return;
   bool visible=Visible&&WindowState!=FormWindowState.Minimized;
   int i=tabs.SelectedIndex;
   head.SelectPage(i);UpdateLive();
-  animate.Enabled=visible&&i==0&&rec!=null;
+  UpdateScopeTimer();
   if((i!=2||!visible)&&search!=null){
    var old=search;search=null;old.Dispose();
   }
@@ -664,7 +732,7 @@ class Dashboard:SpokenForm {
   menu.Opening+=delegate{toggle.Text=mic.Checked?Lang.T("Couper la piste micro","Mute microphone track"):Lang.T("Inclure le micro","Include microphone");toggle.Enabled=mic.Enabled;stop.Enabled=rec!=null;};
   tray.ContextMenuStrip=menu;tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)OpenPanel();};
   RefreshTray();tray.Visible=true;
-  Resize+=delegate{if(WindowState==FormWindowState.Minimized)Hide();};
+  Resize+=delegate{if(WindowState==FormWindowState.Minimized)Hide();UpdateScopeTimer();};
   FormClosing+=delegate(object o,FormClosingEventArgs e){
    if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}
    exiting=true;if(!output.IsDisposed&&output.Parent==null)output.Dispose();animate.Dispose();timer.Dispose();if(rec!=null)End();foreach(var d in devices)d.Dispose();
@@ -706,6 +774,22 @@ class Dashboard:SpokenForm {
   if(!auto.Checked&&mic.Checked&&syncMic.Checked)return Lang.T("Micro coupé sans appel identifié. Pour enregistrer hors réunion, désactive « Suivre le mode muet ».","Mic off without a detected call. To record outside meetings, turn off Follow meeting mute.");
   if(auto.Checked&&mic.Checked&&syncMic.Checked)return Lang.T("Rejoins Teams ou Google Meet. L’enregistrement et le suivi du micro démarrent automatiquement.","Join Teams or Google Meet. Recording and mic tracking start automatically.");
   return auto.Checked?Lang.T("Teams et Google Meet seront enregistrés dès leur détection.","Recording will start when a Teams or Google Meet call is detected."):Lang.T("Clique sur Enregistrer pour lancer une capture. Choisis la sortie dans Réglages.","Click Record to start. Choose an output in Settings.");}
+ // This warning must also work if the dashboard is waiting for a stalled
+ // disk write. Create a short-lived Windows notification only on failure.
+ static void WriteWarning(){
+  var t=new System.Threading.Thread(new System.Threading.ThreadStart(delegate{
+   try{
+    using(var icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+    using(var notice=new NotifyIcon{Icon=icon,Text="SpokenMark",Visible=true})
+    using(var stop=new Timer{Interval=10000}){
+     stop.Tick+=delegate{Application.ExitThread();};stop.Start();
+     notice.ShowBalloonTip(9000,"SpokenMark",Lang.T("Aucune écriture audio confirmée depuis 8 secondes. Vérifie le disque et la capture.","No confirmed audio write for 8 seconds. Check storage and recording."),ToolTipIcon.Warning);
+     Application.Run();
+    }
+   }catch{}
+  })){IsBackground=true};
+  t.SetApartmentState(System.Threading.ApartmentState.STA);t.Start();
+ }
  void Begin(string app){
   try{
    var policy=StoragePolicy.Read();
@@ -734,6 +818,7 @@ class Dashboard:SpokenForm {
    originalRemote=remote;
    if(Preferences.Flac)File.WriteAllText(Path.Combine(session,"capture.flac.tmp"),"SpokenMark-3:"+Path.GetFileName(session));
    if(!Preferences.Progressive)File.WriteAllText(Path.Combine(session,"apres"),"");
+   rec.StartWriting(WriteWarning);
    try{Speech.Queue(session);}catch{message=Lang.T("Transcription différée","Transcribe later");}
    scope.ResetScope();scope.SetSource(remote,rec.micName);output.Enabled=auto.Enabled=syncMic.Enabled=false;mic.Enabled=mic.Checked;
    state.ForeColor=start.BackColor=Ui.Red;start.Text=Lang.T("Arrêter et sauvegarder","Stop and save");
@@ -766,14 +851,13 @@ class Dashboard:SpokenForm {
   try{
    if(rec!=null){
     if(rec.error!=null){Fail(rec.error);return;}
-    rec.Tick();
     SignalCheck();
     string current=MicDescription();
     if(current!=lastMicStatus){lastMicStatus=current;RefreshTray();}
     ShowTime();if(previousWarning!=rec.warning){previousWarning=rec.warning;RefreshTray();tray.ShowBalloonTip(5000,"SpokenMark",previousWarning,ToolTipIcon.Warning);}detail.Text=(source==""?Lang.T("Sortie complète • arrêt manuel","All output • stop manually"):source+" • "+(rec.fallback?Lang.T("sortie complète","all output"):Detect.owner)+Lang.T(" • arrêt automatique"," • automatic stop"))+"\n"+(rec.warning!=""?rec.warning:current+" • "+(rec.level>30?Lang.T("Son reçu","Receiving audio"):Lang.T("Silence sur la piste distante","Remote track silent")));
     detail.BackColor=warnedUnknown?Color.FromArgb(255,239,210):Color.Transparent;
     detail.ForeColor=warnedUnknown?Color.FromArgb(122,63,0):Ui.Muted;
-    if(warnedUnknown&&rec.warning=="")detail.Text=Lang.T("Suivi en pause · reprise automatique dès que l’état est confirmé.","Tracking paused · resumes automatically when confirmed.")+Environment.NewLine+current;
+    if(warnedUnknown&&rec.warning=="")detail.Text=Lang.T("Micro en pause. Affiche les commandes de la réunion pour rétablir le suivi.","Mic paused. Show the meeting controls to restore tracking.")+Environment.NewLine+current;
     if(rec.Time.TotalHours>=12){Fail(Lang.T("Limite de 12 h atteinte.","12-hour limit reached."));return;}
    }
    if(++cycles%10==0)RefreshCount();

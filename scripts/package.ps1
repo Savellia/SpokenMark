@@ -3,12 +3,32 @@ param(
  [string]$Destination = (Join-Path $PSScriptRoot '..\dist'),
  [string]$CertificateThumbprint,
  [uri]$BaseUrl,
- [uri]$TimestampUrl
+ [uri]$TimestampUrl,
+ [string]$StoreIdentityPath,
+ [switch]$StorePreview
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $build=(Resolve-Path $BuildDir).Path
 $out=(Resolve-Path "$build\outputs").Path
+if($StorePreview -or $PSBoundParameters.ContainsKey('StoreIdentityPath')){
+ if($CertificateThumbprint -or $BaseUrl -or $TimestampUrl){throw 'Store packages use Store signing and servicing only.'}
+ if($PSBoundParameters.ContainsKey('StoreIdentityPath')){
+  if($StorePreview -or !$StoreIdentityPath){throw 'Choose preview or an assigned Partner Center identity.'}
+  $privatePath=(Resolve-Path -LiteralPath $StoreIdentityPath).Path
+  if($privatePath.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Keep Partner Center data outside the repository.'}
+  $assigned=Get-Content -LiteralPath $privatePath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+  if($assigned -isnot [Collections.IDictionary] -or $assigned.Count -ne 3 -or
+    (Compare-Object @('Name','Publisher','PublisherDisplayName') @($assigned.Keys) -CaseSensitive)){
+   throw 'Provide only the three Product identity fields from Partner Center.'
+  }
+  foreach($field in $assigned.Values){
+   if($field -isnot [string] -or !$field.Trim() -or $field -cne $field.Trim() -or $field -match '[\x00-\x1F]'){throw 'Invalid Store identity value'}
+  }
+  if($assigned.Name -cnotmatch '^[A-Za-z0-9.-]{3,50}$' -or $assigned.Publisher -cnotmatch '^CN=.{1,8189}$' -or
+     $assigned.Publisher -eq 'CN=SpokenMark' -or $assigned.PublisherDisplayName.Length -gt 256){throw 'Invalid or placeholder Store identity'}
+ }
+}
 if($BaseUrl -and (!$CertificateThumbprint -or !$BaseUrl.IsDefaultPort -or $BaseUrl.IsLoopback -or $BaseUrl.HostNameType -ne "Dns" -or $BaseUrl.Scheme -ne 'https' -or $BaseUrl.UserInfo -or $BaseUrl.Query -or $BaseUrl.Fragment)){
  throw 'A signed build and an HTTPS directory are required to create an update feed.'
 }
@@ -29,6 +49,11 @@ $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -
 if($LASTEXITCODE){throw 'Startup helper failed'}
 [xml]$manifest=Get-Content "$root\packaging\AppxManifest.xml" -Raw
 $identity=$manifest.Package.Identity
+if($StoreIdentityPath){
+ $identity.SetAttribute('Name',$assigned.Name)
+ $identity.SetAttribute('Publisher',$assigned.Publisher)
+ $manifest.Package.Properties.PublisherDisplayName=$assigned.PublisherDisplayName
+}
 if($identity.Version -notmatch '^\d+\.\d+\.\d+\.0$' -or
    $identity.Version -cne ([version]$identity.Version).ToString(4) -or
    $identity.Version -cne (Get-Item "$out\SpokenMark.exe").VersionInfo.FileVersion -or
@@ -73,6 +98,8 @@ if($BaseUrl){
 }
 $mapping|Set-Content "$build\files.map" -Encoding utf8BOM
 $base="SpokenMark-$($identity.Version)-x64.msix"
+if($StorePreview){$base="PREVIEW-$base"}
+elseif($StoreIdentityPath){$base="Store-$base"}
 $package="$dist\$base"
 if(Test-Path $package){throw 'Choose a new destination or increment the package version.'}
 & $sdk.FullName pack /nc /f "$build\files.map" /p $package | Select-Object -Last 8

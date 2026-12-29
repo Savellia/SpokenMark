@@ -93,6 +93,6 @@ Check the version's release notes before installing. For signed builds, verify a
 
 ## Maintenance
 
-[Updating or uninstalling](docs/updates.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY.md) · [MIT license for original work](LICENSE)
+[Updating or uninstalling](docs/updates.md) · [Distribution on Windows](https://github.com/Savellia/SpokenMark/blob/main/docs/distribution.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY.md) · [MIT license for original work](LICENSE)
 
 The portable app has no background updater. No account is needed for local use. An optional provider, hosted service or external AI client may have separate terms or charges.

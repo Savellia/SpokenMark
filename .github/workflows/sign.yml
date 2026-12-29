@@ -1,0 +1,101 @@
+name: Sign Windows installer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: spokenmark-signing
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'Savellia/SpokenMark' && github.ref == 'refs/heads/main' && vars.SIGNPATH_ENABLED == 'true'
+    environment: signpath
+    runs-on: windows-2022
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check signing settings and resolve version
+        shell: pwsh
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          if (!$env:ORG -or !$env:PROJECT -or !$env:POLICY) {throw 'Missing SignPath configuration'}
+          $v=[version]([xml](Get-Content packaging/AppxManifest.xml -Raw)).Package.Identity.Version
+          "PRODUCT_VERSION=$($v.ToString(3))" >> $env:GITHUB_ENV
+          "FILE_VERSION=$($v.ToString(4))" >> $env:GITHUB_ENV
+      - run: python scripts/audit.py --history
+      - run: python tests/distribution_test.py
+      - run: python tests/privacy_test.py
+      - run: python scripts/build.py --tests --release
+      - run: python scripts/check.py
+      - run: python scripts/licenses.py --build-dir build
+      - shell: pwsh
+        working-directory: build
+        run: |
+          ./work/Policy-tests.ps1
+          python work/mcp/player-audit.py
+      - run: python scripts/signing.py prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: app
+        with:
+          name: unsigned-app-${{ github.run_attempt }}
+          path: unsigned-app/*.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request manual approval for the application
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: application
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 2400
+          output-artifact-directory: signed-app
+          parameters: |
+            productVersion: "${{ env.PRODUCT_VERSION }}"
+            fileVersion: "${{ env.FILE_VERSION }}"
+      - name: Verify the five signatures before embedding files
+        run: python scripts/setup.py --signed-dir signed-app --destination unsigned-setup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: setup
+        with:
+          name: unsigned-setup-${{ github.run_attempt }}
+          path: unsigned-setup/SpokenMark-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request manual approval for the installer
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 2400
+          output-artifact-directory: signed-setup
+          parameters: |
+            productVersion: "${{ env.PRODUCT_VERSION }}"
+            fileVersion: "${{ env.FILE_VERSION }}"
+      - run: python scripts/signing.py finish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-installer-${{ github.run_attempt }}
+          path: |
+            verified-release/SpokenMark-Setup-x64.exe
+            verified-release/SpokenMark-Setup-x64.exe.sha256
+          if-no-files-found: error
+          retention-days: 1

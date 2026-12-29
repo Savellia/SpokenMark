@@ -17,13 +17,17 @@ def regular(path):
             not any(getattr(p.lstat(),'st_file_attributes',0)&1024 for p in (path,*path.parents)),
             'Missing or redirected file: '+path.name)
 
-def package(build, cache, dest):
+def package(build, cache, dest, signed_dir=None):
     sources=source_files(repo)
     require((build/'release.sha256').read_text('ascii').strip()==sha(repo/LIST),'Rebuild with --release')
     files=json.loads((build/'inventory.json').read_text('utf8'))
     require(sorted(files)==sources['packaging/portable-files.txt'].decode('ascii').splitlines(),'Unexpected files')
     dependencies=json.loads(sources['dependencies.lock.json'])
     output=build/'outputs'
+    signed={}
+    if signed_dir is not None:
+        from signing import verified
+        signed=verified('application',output,signed_dir)
     # Never embed a live installation or an unlisted file. Large inputs and third-party
     # tools are obtained from the upstream locations pinned in the source checkout.
     downloads=['flac.zip','flac-1.5.0.tar.xz','whisper.zip','node.exe','cloudflared.exe',
@@ -57,12 +61,16 @@ def package(build, cache, dest):
         else:
             limit=5_000_000 if path=='MCP/vocab.bin' else 4_000_000
             require(p.stat().st_size<limit,'Unexpected embedded file: '+path)
-            local[path]=p.read_bytes()
-            require(hashlib.sha256(local[path]).hexdigest()==files[path],'File changed')
+            local[path]=signed.get(path) if path in signed else p.read_bytes()
+            if path in signed:
+                files[path]=hashlib.sha256(local[path]).hexdigest()
+            require(len(local[path])<limit and hashlib.sha256(local[path]).hexdigest()==files[path],'File changed')
         if member:
             with zipfile.ZipFile(cache/source) as archive:
                 require(hashlib.sha256(archive.read(member)).hexdigest()==files[path],'Archive mismatch: '+member)
-        records.append(dict(path=path,source=source,member=member,hash=files[path],size=p.stat().st_size))
+        records.append(dict(path=path,source=source,member=member,hash=files[path],
+                            size=len(local[path]) if path in local else p.stat().st_size))
+    require(signed.keys()<=local.keys(),'Signed component missing from installer')
     require({r['source'] for r in records}==set(downloads)|{''},'Unused download')
     require(sum(map(len,local.values()))<12_000_000,'Unexpected embedded payload')
     payload=build/'setup.zip'
@@ -96,5 +104,6 @@ if __name__=='__main__':
     parser.add_argument('--build-dir',type=Path,default=repo/'build')
     parser.add_argument('--cache',type=Path,default=repo/'.cache')
     parser.add_argument('--destination',type=Path,default=repo/'dist')
+    parser.add_argument('--signed-dir',type=Path,help='Exact set of SignPath-signed SpokenMark application files')
     args=parser.parse_args()
-    package(args.build_dir.resolve(),args.cache.resolve(),args.destination.resolve())
+    package(args.build_dir.resolve(),args.cache.resolve(),args.destination.resolve(),args.signed_dir)

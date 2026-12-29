@@ -1,5 +1,12 @@
 name: Prepare an unsigned Windows candidate
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Retain the unsigned package and sources for one day (about 2 GB of Actions storage)"
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -15,6 +22,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python scripts/audit.py --history
+      - run: python tests/distribution_test.py
       - run: python scripts/build.py --tests --release
       - run: python scripts/check.py
       - run: python scripts/licenses.py --build-dir build
@@ -38,6 +46,7 @@ jobs:
           if ((Get-Content -LiteralPath "dist/$name.sha256" -Raw).Trim() -ne "$hash  $name") {throw 'Invalid MSIX checksum'}
           "MSIX_NAME=$name" >> $env:GITHUB_ENV
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.upload
         with:
           name: spokenmark-unsigned-x64
           path: |
@@ -48,4 +57,4 @@ jobs:
             dist/${{ env.MSIX_NAME }}
             dist/${{ env.MSIX_NAME }}.sha256
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1

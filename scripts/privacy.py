@@ -13,7 +13,7 @@ SAFE_PATH = re.compile(
     r'(?:LICENSE|\.git(?:ignore|attributes)|[A-Z_]+\.md|dependencies\.lock\.json|'
     r'\.github/(?:workflows/[\w-]+\.yml|ISSUE_TEMPLATE/[\w-]+\.(?:md|yml)|pull_request_template\.md)|'
     r'artwork/(?:mark-(?:44|50|150|256|512)\.png|spokenmark\.svg)|docs/(?:[\w-]+\.md|images/[\w-]+\.png)|'
-    r'licenses/(?:[\w.-]+\.txt|FLAC-COPYING\.(?:GPL|Xiph|LGPL|FDL))|packaging/(?:AppxManifest\.xml|portable-files\.txt)|'
+    r'licenses/(?:[\w.-]+\.txt|FLAC-COPYING\.(?:GPL|Xiph|LGPL|FDL))|packaging/(?:AppxManifest\.xml|signpath-(?:application|installer)\.xml|portable-files\.txt)|'
     r'(?:src|scripts|tests)/(?:mcp/|mcp/minilm/|remote/|remote/stage/)?'
     r'(?:[\w-]+\.(?:py|cs|ps1|cpp|cmd|cjs|mjs|patch)|(?:LICENSE-[\w-]+|License|accelerator|public-files)\.txt|setup-lock\.json|SpokenMark\.ico))',
     re.ASCII)

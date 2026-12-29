@@ -15,6 +15,7 @@ jobs:
           python-version: "3.12"
       - run: python scripts/audit.py
       - run: python tests/privacy_test.py
+      - run: python tests/distribution_test.py
       - run: python scripts/build.py --test-only --tests
       - run: python scripts/check.py
       - run: python scripts/licenses.py --build-dir build

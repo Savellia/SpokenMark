@@ -1,5 +1,15 @@
 # Updating and removing SpokenMark
 
+## GitHub installer for Windows x64
+
+Download **SpokenMark-Setup-x64.exe** from [GitHub Releases](https://github.com/Savellia/SpokenMark/releases/latest). This installer is unsigned and has no automatic update feed. You can compare the result of `Get-FileHash .\SpokenMark-Setup-x64.exe -Algorithm SHA256` with the checksum on the same release. A matching checksum checks file integrity. It does not authenticate the publisher.
+
+Setup embeds the compiled app and retrieves the remaining components over HTTPS from the locations in **dependencies.lock.json**, including Hugging Face, GitHub, Node.js and Xiph mirrors. These hosts see your download requests. Setup checks the download sizes and SHA-256 hashes, extracts only listed files and verifies the entire installation before registering shortcuts. It installs under `%LOCALAPPDATA%\Programs\SpokenMark\<version>`. Keep the separate private data directory.
+
+To update, wait for the meeting and transcription to finish, quit SpokenMark and close any MCP clients. Run the new installer. It registers the new version and keeps the previous version available for rollback. Refresh any hard-coded MCP paths. To remove an installation, follow the portable removal steps below. Delete only the version folders you no longer need.
+
+Maintainers can run `python scripts/setup.py` after a reviewed standard release build and component inventory. Pass the same cache and build paths as the build script. The installer and its checksum are written to **dist**. The manual packaging workflow also produces these files. Publish the exact asset name used by the README on each release. Keep a matching Git tag, review the embedded components, and verify installation separately before publication.
+
 ## Portable installation
 
 Quit via the tray after the meeting and any transcription have ended. Keep a private backup of the application folder. Extract a complete trusted build to a new permanent folder. Run **SpokenMark-Install.exe** there to refresh both shortcuts and the local MCP example. Update external clients that store an absolute path. Preserve the user profile. To roll back, quit and repeat with the previous folder. Back up the private profile separately before a format change.

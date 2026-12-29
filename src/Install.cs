@@ -25,6 +25,13 @@ static class Install {
   File.WriteAllText(Path.Combine(data,"spokenmark.mcp.json"),new JavaScriptSerializer().Serialize(config));
   Link(programs,""); Link(start,"--tray");
  }
+#if SETUP
+ internal static void Finish(string folder){
+  Home=folder;
+  Register(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Environment.GetFolderPath(Environment.SpecialFolder.Programs),UserData.Root);
+  Process.Start(new ProcessStartInfo(PathTo("SpokenMark.exe")){UseShellExecute=false,WorkingDirectory=Home});
+ }
+#else
  [STAThread] public static int Main(string[] args){
   Application.EnableVisualStyles();
   try{
@@ -46,4 +53,5 @@ static class Install {
    return 1;
   }
  }
+#endif
 }

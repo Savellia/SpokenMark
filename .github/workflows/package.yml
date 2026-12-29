@@ -26,6 +26,8 @@ jobs:
       - shell: pwsh
         run: |
           ./scripts/package.ps1
+          python scripts/setup.py
+          if ($LASTEXITCODE) {throw 'Windows installer build failed'}
           python scripts/audit.py --export dist/SpokenMark-sources.zip
           if ($LASTEXITCODE) {throw 'Source archive failed'}
           python scripts/audit.py --archive dist/SpokenMark-sources.zip
@@ -36,6 +38,8 @@ jobs:
         with:
           name: spokenmark-unsigned-x64
           path: |
+            dist/SpokenMark-Setup-x64.exe
+            dist/SpokenMark-Setup-x64.exe.sha256
             dist/SpokenMark-sources.zip
             dist/SpokenMark-sources.zip.sha256
             dist/SpokenMark-0.4.2.0-x64.msix

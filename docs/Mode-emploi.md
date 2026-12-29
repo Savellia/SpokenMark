@@ -2,9 +2,18 @@
 
 **Rejoins la réunion. SpokenMark s’occupe de l’enregistrement.**
 
+**[Télécharger SpokenMark pour Windows 11 x64 (.exe)](https://github.com/Savellia/SpokenMark/releases/latest/download/SpokenMark-Setup-x64.exe)** · [Notes de version et empreinte SHA-256](https://github.com/Savellia/SpokenMark/releases/latest)
+
 Active l’enregistrement automatique une seule fois, puis rejoins tes appels Teams ou Google Meet comme d’habitude. SpokenMark reste dans la barre système de Windows. Il lance l’enregistrement dès qu’il détecte l’appel et l’arrête à la fin. **Tu n’as plus à cliquer sur « Enregistrer » à chaque réunion.**
 
 *« On avait dit jeudi ou vendredi ? »* Appuie sur **Ctrl + K**, choisis **Sens FR / EN**, cherche *date de lancement* et réécoute le moment où l’équipe a tranché. La transcription et la recherche fonctionnent sur ton PC, en français et en anglais, même si tu passes d’une langue à l’autre.
+
+## Installer SpokenMark
+
+1. Prévois 2,1 Go d’espace libre et une connexion Internet. Cette préversion est non signée. Windows peut afficher un avertissement SmartScreen. Compare l’empreinte SHA-256 du fichier à celle de la version téléchargée. En cas de doute, ne l’ouvre pas.
+2. Ouvre **SpokenMark-Setup-x64.exe** et clique sur **Installer**. Si nécessaire, installe d’abord le [composant Microsoft Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe).
+3. L’installation télécharge environ 1,9 Go de modèles et d’outils auprès de leurs fournisseurs, vérifie les fichiers, ajoute les raccourcis au menu Démarrer et au démarrage de Windows, puis ouvre SpokenMark. La capture, la transcription et la recherche fonctionnent ensuite hors connexion.
+4. Choisis l’enregistrement automatique avec ton micro ou le mode manuel. Obtiens l’accord des participants avant d’enregistrer.
 
 ## Premiers pas
 

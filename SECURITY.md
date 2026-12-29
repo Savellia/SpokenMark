@@ -2,11 +2,13 @@
 
 ## Reporting a problem
 
-This project is in private preview. Report sensitive findings directly to the maintainer using the private channel through which you received the build. Before public launch the maintainer must set up and test a private disclosure channel. Do not post security details in a public issue.
+Use the private reporting option in the GitHub Security tab if available. Otherwise, ask the maintainer for a private channel without disclosing any vulnerability details in the request. Do not post security details in a public issue.
 
 Send the version, Windows build, affected component, expected behavior, actual behavior and steps using **synthetic data only**. Never send real media, transcripts, client configuration, OAuth codes, access tokens, logs, remote URLs, profile folders or screenshots of private meetings.
 
 ## Trust boundaries
+
+- The Windows installer linked from GitHub Releases is an unsigned preview. The installer embeds the compiled app and a fixed inventory. Setup downloads models and external tools from upstream HTTPS locations, checks their sizes and hashes, and verifies the unpacked files. These checks depend on the integrity of the installer itself. The GitHub installer does not enable the signed MSIX update channel.
 
 - Optional dedicated Chrome sessions use one persistent profile per service under `%LOCALAPPDATA%\SpokenMark-BrowserTrial`. Use them only for meetings. The local DevTools pipe grants access to the entire dedicated profile, including authenticated pages. The reader checks tab metadata and inspects call controls on supported meeting origins. It opens no debugging port. The usual Chrome profile is separate. Background behavior is experimental and has yet to be verified in live calls.
 - The desktop app and its native helpers run with the Windows user's rights. Keep the installation directory writable only by trusted users. Review microphone access, the output fallback and recording permissions. Meeting mute synchronization is enabled by default and uses read-only Windows UI Automation. A short-lived helper checks the detected process, call controls and, for web meetings, the accessible document origin. The reader caches references to controls, rechecks their current values and discards unconfirmed intervals. A change notification alone never enables capture. Floating controls require a link to the original call. A browser window with an unverified origin cannot supply a positive result. Observed button labels and addresses stay in memory. Confirmed intervals filter the mic before writing audio and before transcription. A missing, conflicting or stale signal suppresses the local track. Accessibility providers can lag or give inaccurate information. Stop recording before sensitive side conversations. Loopback can contain other applications and audio routed back to the speakers.

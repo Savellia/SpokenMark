@@ -4,6 +4,10 @@
 
 **Just join the call. SpokenMark hits Record.**
 
+**[Download SpokenMark for Windows x64 (.exe)](https://github.com/Savellia/SpokenMark/releases/latest/download/SpokenMark-Setup-x64.exe)** · [Release notes and SHA-256](https://github.com/Savellia/SpokenMark/releases/latest)
+
+Windows 11 · Unsigned preview · Online setup downloads 1.9 GB once · No account required for local use
+
 Turn on **Automatic recording** once, then join Microsoft Teams or Google Meet as usual. SpokenMark runs in the Windows system tray. It starts recording when it detects your call and stops when the call ends. **No extra clicks per meeting.**
 
 *“Did we agree on Thursday or Friday?”* Press **Ctrl+K**, choose **Meaning FR / EN**, search for *launch date* and replay the moment your team decided. SpokenMark transcribes and searches in English and French right on your PC, even when the conversation switches languages.
@@ -22,14 +26,14 @@ In the Windows app, open **Settings → About** or select **About SpokenMark** f
 
 ## Installation
 
-This preview is available as source code. [Build SpokenMark for Windows](CONTRIBUTING.md#build-on-windows) to get started.
-
-1. Keep the entire build output together in a folder you control. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply.
-2. Run **SpokenMark-Install.exe** to add Start menu and sign-in shortcuts for this Windows account. The installer uses the current folder in place. For a portable launch, open **SpokenMark.exe** directly.
+1. [Download the Windows installer](https://github.com/Savellia/SpokenMark/releases/latest/download/SpokenMark-Setup-x64.exe). Allow 2.1 GB of free space. This preview is unsigned. Windows may show a SmartScreen warning. Check the SHA-256 against the [release](https://github.com/Savellia/SpokenMark/releases/latest) and only proceed if you trust the download.
+2. Open **SpokenMark-Setup-x64.exe** and click **Install**. Setup fetches the models and tools from their upstream hosts, verifies the files, adds Start menu and Windows startup shortcuts, and opens SpokenMark. If prompted, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) first. After setup, recording, transcription and search work offline.
 3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Enable with my microphone** or **Manual mode**. Automatic capture waits for an explicit choice. Your choices are remembered across restarts. Windows microphone access is required.
 4. Open **Record** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quit SpokenMark**.
 
-Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Windows audio stack. Detection depends on the client and browser exposing audio sessions. When application capture stays silent, output capture may include notifications and other audio. Test a short meeting on your own setup.
+Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Windows audio stack. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply. Detection depends on the client and browser exposing audio sessions. When application capture stays silent, output capture may include notifications and other audio. Test a short meeting on your own setup.
+
+Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-windows), keep the complete output folder together and launch **SpokenMark.exe**.
 
 ## Follow the meeting mute button
 

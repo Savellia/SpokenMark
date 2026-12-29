@@ -187,12 +187,75 @@ static class PolicyTests {
    Check(true,"Every sample checked: open, mute, resume, unknown, manual off and unconfirmed tail");
   }
  }
+ static void DeleteTests(){
+  string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"trash-test");
+  string prior=Speech.Root;
+  Speech.Root=Path.Combine(root,"Audio");
+  try{
+   string id="Teams_2026-12-19_09-09-10-011",dir=Directory.CreateDirectory(Path.Combine(Speech.Root,id)).FullName;
+   var outputs=new[]{"transcript.txt","transcript.srt","transcript.words","brouillon.txt","transcript.txt.saving",
+    "micro.auto.srt.0.srt","participants.auto2.srt.0.srt","secours."+new string('b',32)+".auto2.srt.864000.writing.srt","etat.txt","attempt"};
+   var keep=new[]{"mix.wav","participants.flac","micro.wav","mcp-note-"+new string('a',32)+".json",".mcp-ignore","offset.txt",
+    "personal.srt","transcript.txt.backup","participants.auto2.srt.0.wav","transcript."+new string('c',32)};
+   File.WriteAllText(Path.Combine(dir,MeetingVault.Marker),"v1");
+   foreach(string n in keep)File.WriteAllText(Path.Combine(dir,n),"untouched");
+   foreach(string n in outputs){
+    if(n.EndsWith(".writing.srt"))File.WriteAllText(Path.Combine(dir,n),"unfinished");
+    else Speech.Save(Path.Combine(dir,n),n=="transcript.txt"?"00:00:02.000   Participants   Example only.":"fixture");
+   }
+   string text=Path.Combine(dir,"transcript.txt");
+   Check(MeetingVault.Encrypted(text)&&TranscriptTrash.Available(dir),"Completed protected transcript can be removed");
+   string other=Directory.CreateDirectory(Path.Combine(root,id)).FullName;
+   File.WriteAllText(Path.Combine(other,"transcript.txt"),"outside");
+   Check(!TranscriptTrash.Available(other),"Never remove files outside the library");
+   foreach(string flag in new[]{"capture.lock","capture.flac.tmp","pending","pause"}){
+    string p=Path.Combine(dir,flag);File.WriteAllText(p,"");
+    Check(!TranscriptTrash.Available(dir),"Delete disabled with "+flag);
+    File.Delete(p);
+   }
+   using(var frame=new SpokenForm{ClientSize=new Size(934,507),StartPosition=FormStartPosition.Manual,Location=new Point(-5000,-5000)}){
+    var library=new Library(true);frame.Controls.Add(library);frame.Show();Application.DoEvents();library.Reload();
+    Check(library.Controls.Find("TranscriptText",true).Single().Text.Contains("Example only."),"Reader shows the encrypted text before removal");
+    var delete=library.Controls.Find("DeleteTranscript",true).Single();
+    Check(delete.Visible&&delete.Enabled&&delete.Text==Lang.T("Supprimer","Delete"),"Transcript-only delete button in reader");
+    using(var picture=new Bitmap(frame.Width,frame.Height)){
+     frame.DrawToBitmap(picture,new Rectangle(Point.Empty,frame.Size));picture.Save("delete.png",System.Drawing.Imaging.ImageFormat.Png);
+    }
+    var revision=TranscriptTrash.Revision(dir);
+    string bin=Path.Combine(root,"recycled");
+    Func<string,bool> fake=p=>{Directory.Move(p,bin);return true;};
+    bool refused=false;
+    try{TranscriptTrash.Remove(dir,"stale",fake,key=>true);}catch(IOException){refused=true;}
+    Check(refused&&File.Exists(text),"Refuse a transcript changed after confirmation");
+    using(File.Open(text,FileMode.Open,FileAccess.Read,FileShare.Read)){
+     refused=false;
+     try{TranscriptTrash.Remove(dir,revision,fake,key=>true);}catch(IOException){refused=true;}
+     Check(refused&&outputs.All(n=>File.Exists(Path.Combine(dir,n))),"Locked file preserves all originals");
+    }
+    foreach(bool indexOK in new[]{false,true}){
+     refused=false;
+     try{TranscriptTrash.Remove(dir,revision,p=>false,key=>indexOK);}catch(IOException){refused=true;}
+     Check(refused&&outputs.All(n=>File.Exists(Path.Combine(dir,n)))&&MeetingVault.ReadText(text).Contains("Example only.")&&
+      !Directory.EnumerateDirectories(root,"Transcript-*").Any(),indexOK?"Recycle failure restores original files":"Index failure restores original files");
+    }
+    bool dropped=false;
+    TranscriptTrash.Remove(dir,revision,fake,key=>dropped=key==id&&!File.Exists(text)&&!File.Exists(Path.Combine(dir,"transcript.srt")));
+    library.Reload();
+    Check(dropped&&outputs.All(n=>File.Exists(Path.Combine(bin,n))&&!File.Exists(Path.Combine(dir,n))),"Recycle only transcript artifacts and invalidate the matching index");
+    Check(keep.All(n=>File.ReadAllText(Path.Combine(dir,n))=="untouched")&&MeetingVault.Protected(dir),"Keep recordings, notes, exclusions, encryption and unrelated files");
+    Check(!delete.Visible&&library.Controls.Find("TranscriptText",true).Single().Text==""&&!TranscriptTrash.Available(dir),"Clear removed text and retain audio-only meeting");
+    Speech.Save(text,"new transcript");
+    library.Reload();Check(delete.Visible&&MeetingVault.ReadText(text)=="new transcript","Fresh transcription can be created after removal");
+    frame.Close();
+   }
+  }finally{Speech.Root=prior;}
+ }
  public static void Run(){
   Application.EnableVisualStyles();
   Cues();ReleaseChecks();
   Speech.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixtures");
   Directory.CreateDirectory(Speech.Root);
-  MuteTests();
+  MuteTests();DeleteTests();
   Check(CaptureChoice.Follow,"Sync defaults on without changing existing consent");
   CaptureChoice.SetFollow(false);Check(!CaptureChoice.Follow,"Explicit independent microphone persists");
   CaptureChoice.SetFollow(true);Check(CaptureChoice.Follow,"Reenable sync");

@@ -116,7 +116,7 @@ static class Modules {
   if(module==null)module=System.Reflection.Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"SpokenMark-Search.exe"));
   return module.GetType("SpokenSearch",true).GetMethod(method).Invoke(null,args);
  }
- public static void DropIndex(string id){Invoke("DropIndex",id);}
+ public static bool DropIndex(string id){return (bool)Invoke("DropIndex",id);}
  public static Form Search(){return (Form)Invoke("CreateView");}
  public static void Permissions(Form owner){try{Invoke("Permissions",owner);}catch{Ui.Alert(owner,Lang.T("Vérifie le module de recherche.","Check the search module."),"SpokenMark");}}
 }
@@ -128,7 +128,7 @@ class Library:UserControl {
  ListBox rows=new ListBox();
  RichTextBox body=new RichTextBox();
  Label status,heading,total,empty,hint;
- Button retry,pause,play,copy,find;
+ Button retry,pause,play,copy,find,remove;
  TextBox query=new TextBox();
  string current="",loaded="";bool rendering;
  System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
@@ -172,6 +172,28 @@ class Library:UserControl {
    active.Play();play.Text=Lang.T("Pause audio","Pause audio");
   }catch(Exception e){StopPlayback();status.Text=e.Message;}
  }
+ void DeleteTranscript(){
+  var row=rows.SelectedItem as Entry;
+  string folder=current;
+  if(row==null||row.path!=folder||!TranscriptTrash.Available(folder)){Reload();return;}
+  bool refresh=timer.Enabled;timer.Stop();
+  try{
+   string revision=TranscriptTrash.Revision(folder);
+   string description=row.title+"   ·   "+row.when+Environment.NewLine+Environment.NewLine+
+    Lang.T("Le texte, les sous-titres et les brouillons iront dans la Corbeille. L’audio et les notes seront conservés. Les copies déjà transmises restent chez leurs destinataires.",
+           "The transcript, subtitles and drafts will go to the Recycle Bin. Audio and notes will stay on this PC. Copies already shared will remain with their recipients.");
+   if(!Ui.Confirm(this,Lang.T("Supprimer la transcription ?","Delete this transcript?"),description,Lang.T("Supprimer","Delete")))return;
+   if(current!=folder||rows.SelectedItem!=row)return;
+   StopPlayback();
+   TranscriptTrash.Remove(folder,revision,Recycle.Move,Modules.DropIndex);
+   body.Clear();query.Clear();loaded="";
+   Reload();
+   hint.Text=Lang.T("Transcription déplacée dans la Corbeille.","Transcript moved to the Recycle Bin.");
+  }catch(Exception e){
+   Reload();
+   Ui.Alert(this,e is IOException?e.Message:Lang.T("Vérifie les fichiers et les droits d’accès, puis réessaie.","Check file access permissions and try again."),Lang.T("Suppression interrompue","Deletion interrupted"));
+  }finally{if(!IsDisposed&&refresh&&Visible)timer.Start();}
+ }
  Font rowTitle=Ui.Face(11,true),rowSmall=Ui.Face(9.4f);
  public Library(bool standalone=false){
   Size=new Size(1032,622);Dock=DockStyle.Fill;Font=Ui.Face();BackColor=Ui.Paper;ForeColor=Ui.Ink;
@@ -184,11 +206,11 @@ class Library:UserControl {
   rows.AccessibleName=Lang.T("Réunions, les plus récentes en premier","Meetings, newest first");rows.DrawItem+=PaintRow;
   Ui.Put(rail,rows,9,10,256,482,Ui.All);
   var panel=Ui.Put(this,new Sheet(),318,96,686,502,Ui.All);
-  heading=Ui.Text(panel,Lang.T("Choisis une réunion","Select a meeting"),18,11,410,33,12,true,Ui.LR);
+  heading=Ui.Text(panel,Lang.T("Choisis une réunion","Select a meeting"),18,11,514,33,12,true,Ui.LR);
   play=Ui.Action(panel,Lang.T("Écouter","Listen"),544,15,124,36,()=>{if(player==null&&body.SelectionLength>0)ListenAt(body.SelectionStart,true);else Listen(-1);},true,Ui.RT);
   status=Ui.Text(panel,"",18,47,520,44,9.5f,false,Ui.LR);
   query.Font=Ui.Face(11);query.BorderStyle=BorderStyle.FixedSingle;
-  Ui.Hint(query,Lang.T("Rechercher dans cette transcription","Search this transcript"));
+  Ui.Hint(query,Lang.T("Rechercher dans le texte","Search this transcript"));
   Ui.Field(panel,query,21,102,389,34,Ui.LR);
   find=Ui.Action(panel,Lang.T("Suivant","Next"),420,102,108,34,null,false,Ui.RT);
   copy=Ui.Action(panel,Lang.T("Tout copier","Copy all"),538,102,130,34,null,false,Ui.RT);
@@ -197,7 +219,10 @@ class Library:UserControl {
   body.Name="TranscriptText";body.AccessibleName=Lang.T("Texte de la réunion","Meeting text");body.BorderStyle=BorderStyle.None;body.ScrollBars=RichTextBoxScrollBars.Vertical;
   Ui.Put(panel,body,22,171,643,260,Ui.All);
   empty=Ui.Text(panel,"",22,180,634,85,11,false,Ui.LR);empty.BringToFront();
-  hint=Ui.Text(panel,"",18,439,480,49,9.2f,false,Ui.LRB);
+  hint=Ui.Text(panel,"",18,439,346,49,9.2f,false,Ui.LRB);
+  remove=Ui.Action(panel,Lang.T("Supprimer","Delete"),375,448,138,35,DeleteTranscript,false,Ui.RB);
+  remove.Name="DeleteTranscript";remove.ForeColor=Ui.Red;remove.Visible=false;
+  remove.AccessibleName=Lang.T("Supprimer la transcription","Delete transcript");
   retry=Ui.Action(panel,Lang.T("Retranscrire","Transcribe again"),525,448,143,35,null,false,Ui.RB);
   pause=Ui.Action(panel,Lang.T("Suspendre","Pause"),525,448,143,35,null,false,Ui.RB);
   body.MouseDoubleClick+=delegate(object sender,MouseEventArgs e){
@@ -213,7 +238,7 @@ class Library:UserControl {
   find.Click+=delegate{if(query.Text.Length>0){
    int from=body.SelectionStart+body.SelectionLength;
    if(body.Find(query.Text,from,RichTextBoxFinds.None)<0&&body.Find(query.Text,0,RichTextBoxFinds.None)<0){hint.Text=Lang.T("Aucune occurrence dans ce texte.","No matches in this transcript.");return;}
-   hint.Text=Lang.T("Appuie sur Entrée pour trouver l’occurrence suivante.","Press Enter to find the next match.");body.ScrollToCaret();
+   hint.Text=Lang.T("Entrée pour le résultat suivant.","Press Enter for the next match.");body.ScrollToCaret();
   }else query.Focus();};
   query.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Enter){find.PerformClick();e.SuppressKeyPress=true;}};
   timer.Interval=2000;
@@ -286,7 +311,7 @@ class Library:UserControl {
  void ShowText(){
   if(current==""||rows.SelectedItem==null){
    heading.Text=Lang.T("Aucune réunion","No meetings");status.Text="";body.Clear();loaded="";
-   play.Enabled=copy.Enabled=find.Enabled=query.Enabled=pause.Visible=retry.Visible=false;
+   play.Enabled=copy.Enabled=find.Enabled=query.Enabled=pause.Visible=retry.Visible=remove.Visible=false;
    empty.Visible=true;empty.Text=Lang.T("Après la première capture, tu pourras lire, rechercher et écouter les passages de ta réunion.","After your first recording, read, search and play back passages from your meeting here.");hint.Text="";return;
   }
   try{
@@ -303,16 +328,17 @@ class Library:UserControl {
    status.Text=(queued?(fresh?Lang.T("Brouillon   ·   ","Draft   ·   "):File.Exists(file)?Lang.T("Version précédente   ·   ","Previous version   ·   "):""):"")+s;
    status.ForeColor=s.StartsWith(Lang.T("Échec","Failed"))?Ui.Red:s==Lang.T("Terminée","Complete")?Ui.Teal:Ui.Muted;
    if(!queued&&s==Lang.T("Terminée","Complete")&&MeetingVault.Protected(current))status.Text+=Lang.T("   ·   Chiffrée","   ·   Encrypted");
+   remove.Visible=!queued&&!live&&TranscriptTrash.Available(current);
    retry.Visible=!queued&&audio;retry.Text=File.Exists(file)?Lang.T("Retranscrire","Transcribe again"):Lang.T("Transcrire","Transcribe");
    string key=file+File.GetLastWriteTimeUtc(file).Ticks;
    if(key!=loaded){
     string text=File.Exists(file)?MeetingVault.ReadText(file):"";
     if(text!=body.Text){int pos=body.SelectionStart;body.Text=text;body.SelectionStart=Math.Min(pos,text.Length);}
-    loaded=key;hint.Text=audio?Lang.T("Double-clic pour la phrase. Sélectionne un mot puis clique sur Écouter pour viser ce mot.","Double-click a sentence or select a word and click Listen to start at that word."):live?Lang.T("L’écoute sera disponible après la capture.","Playback will be available after recording."):"";
+    loaded=key;hint.Text=audio?Lang.T("Double-clique sur une phrase ou sélectionne un mot puis Écouter.","Double-click a sentence or select a word and click Listen."):live?Lang.T("L’écoute sera disponible après la capture.","Playback will be available after recording."):"";
    }
    empty.Visible=body.TextLength==0;empty.Text=queued?Lang.T("La transcription s’affichera ici dès les premiers passages.","The first passages will appear here as soon as they are ready."):Lang.T("Aucun texte disponible pour cette réunion.","No text available for this meeting.");
    copy.Enabled=find.Enabled=query.Enabled=body.TextLength>0;
-  }catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){body.Clear();loaded="";status.Text=Lang.T("Transcription indisponible. Vérifie les fichiers et le compte Windows.","Transcript unavailable. Check your files and Windows account.");}
+  }catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){body.Clear();loaded="";copy.Enabled=find.Enabled=query.Enabled=remove.Visible=false;status.Text=Lang.T("Transcription indisponible. Vérifie les fichiers et le compte Windows.","Transcript unavailable. Check your files and Windows account.");}
  }
 }
 class ReaderForm:SpokenForm{

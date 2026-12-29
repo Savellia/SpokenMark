@@ -61,6 +61,12 @@ Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-
 
 ![Search results for “Who will send the invoice?” with the matching passage selected](docs/images/Apercu-MCP.png)
 
+### Delete a transcript
+
+In **Transcripts**, select a finished meeting, click **Delete** and confirm the meeting date. SpokenMark moves the text, subtitles, word timings, drafts and cached transcript fragments to the Windows Recycle Bin in one folder. It removes the meeting’s semantic index. The recording and personal notes stay on your PC. Choose **Transcribe** to generate fresh text from the audio.
+
+Deletion is unavailable during recording, processing or a paused job. Previously exported copies and text already sent to a connected client remain with their recipients. The button does not change MCP sharing preferences. If you transcribe the audio again, the existing sharing rules apply.
+
 ## Where data goes
 
 - Capture, transcription and search work offline after installation. By default meetings are kept indefinitely. In **Settings → Local privacy**, opt into Windows user encryption for future recordings, transcripts and notes, or a separately confirmed Recycle Bin schedule. Processing and recovery files can be temporarily readable. Previously recorded meetings are left alone. The semantic index is encrypted for the Windows user. It is built on demand.

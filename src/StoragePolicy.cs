@@ -88,6 +88,87 @@ internal sealed class StoragePolicy {
   }catch{Interlocked.Exchange(ref sweeping,0);}
  }
 }
+// An explicit user action on a completed transcript. Only transcript files
+// leave the meeting directory. Never recycle the meeting or its audio.
+internal static class TranscriptTrash {
+ static readonly Regex Session=new Regex(@"\A(?:Teams|Meet|Manuel|Manual|GoogleMeet)_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:-\d{3})?\z",RegexOptions.CultureInvariant);
+ static readonly Regex Output=new Regex(@"\A(?:transcript\.(?:txt|srt|words)|brouillon\.txt|(?:participants|micro|secours)(?:\.[0-9a-f]{32})?\.auto2?\.srt\.\d+(?:\.writing)?\.srt)(?:(?:\.[0-9a-f]{32})?\.saving)?\z",RegexOptions.CultureInvariant);
+ static IOException Unavailable(){
+  return new IOException(Lang.T("La transcription a changé ou est en cours d’utilisation. Réessaie après actualisation.","The transcript changed or is in use. Refresh and try again."));
+ }
+ // Serialize deletion and manual re-transcription across the dashboard and the reader.
+ internal static void Change(Action action){
+  using(var guard=new Mutex(false,@"Local\SpokenMark.TranscriptChanges")){
+   try{if(!guard.WaitOne(0))throw Unavailable();}catch(AbandonedMutexException){}
+   try{action();}finally{guard.ReleaseMutex();}
+  }
+ }
+ internal static bool Available(string path){
+  try{
+   var dir=new DirectoryInfo(path);
+   if(!Session.IsMatch(dir.Name)||dir.Parent==null||dir.Parent.Parent==null||
+      !String.Equals(dir.Parent.FullName,Path.GetFullPath(Speech.Root),StringComparison.OrdinalIgnoreCase)||
+      !MeetingVault.PlainItem(dir.Parent.Parent.FullName)||!MeetingVault.PlainItem(dir.Parent.FullName)||!MeetingVault.PlainItem(dir.FullName))return false;
+   foreach(string flag in new[]{"capture.lock","capture.flac.tmp","pending","pause"})
+    if(File.Exists(Path.Combine(path,flag)))return false;
+   if(Speech.Live(path))return false;
+   foreach(string name in new[]{"transcript.txt","transcript.srt","brouillon.txt"}){
+    string file=Path.Combine(path,name);
+    if(File.Exists(file)&&MeetingVault.PlainItem(file))return true;
+   }
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  return false;
+ }
+ internal static string Revision(string path){
+  var value=new System.Text.StringBuilder();
+  foreach(string name in new[]{"transcript.txt","transcript.srt","brouillon.txt","attempt"}){
+   var f=new FileInfo(Path.Combine(path,name));
+   if(f.Exists)value.Append(f.Length).Append('/').Append(f.LastWriteTimeUtc.Ticks);
+   value.Append('|');
+  }
+  return value.ToString();
+ }
+ internal static void Remove(string path,string revision,Func<string,bool> recycle,Func<string,bool> dropIndex){
+  Change(delegate{
+   if(!Available(path)||Revision(path)!=revision)throw Unavailable();
+   var folder=new DirectoryInfo(path);
+   var files=new System.Collections.Generic.List<string>();
+   foreach(var f in folder.EnumerateFileSystemInfos()){
+    if(!Output.IsMatch(f.Name)&&f.Name!="attempt"&&f.Name!="etat.txt")continue;
+    if((f.Attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.ReadOnly))!=0)throw Unavailable();
+    using(File.Open(f.FullName,FileMode.Open,FileAccess.Read,FileShare.None)){}
+    files.Add(f.Name);
+   }
+   if(!Available(path)||files.Count==0)throw Unavailable();
+   // A retry can already be close to MAX_PATH. Use a sibling of Audio,
+   // never a nested folder that lengthens the generated fragment names.
+   string stage=Path.Combine(folder.Parent.Parent.FullName,"Transcript-"+Guid.NewGuid().ToString("N").Substring(0,18));
+   if(Directory.Exists(stage)||File.Exists(stage))throw Unavailable();
+   Directory.CreateDirectory(stage);
+   if(!MeetingVault.PlainItem(stage))throw Unavailable();
+   int moved=0;
+   try{
+    foreach(string name in files){
+     File.Move(Path.Combine(path,name),Path.Combine(stage,name));moved++;
+    }
+    // With no transcript on disk, a concurrent semantic search can no longer
+    // commit a new index. A failure must leave the transcript available.
+    if(!dropIndex(folder.Name))throw Unavailable();
+    if(!recycle(stage)||Directory.Exists(stage))throw new IOException(Lang.T("Corbeille Windows indisponible.","Windows Recycle Bin unavailable."));
+   }catch{
+    bool restored=true;
+    for(int i=moved-1;i>=0;i--){
+     try{File.Move(Path.Combine(stage,files[i]),Path.Combine(path,files[i]));}
+     catch{restored=false;}
+    }
+    if(!restored)throw new IOException(Lang.T("Restauration incomplète. Vérifie la Corbeille et le dossier de la réunion.","Incomplete recovery. Check the Recycle Bin and meeting folder."));
+    try{Directory.Delete(stage,false);}catch(IOException){}catch(UnauthorizedAccessException){}
+    throw;
+   }
+  });
+ }
+}
+
 // The Shell must recycle the item. There is deliberately no permanent-delete fallback.
 static class Recycle {
  [ComImport,Guid("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -34,6 +34,12 @@ L’état de la capture reste visible en haut à droite. Clique dessus pour reve
 
 Prévenir les participants et recueillir leur accord. Aucune invitation, notification aux autres ou synchronisation réseau n’est intégrée. Pour exclure ta voix, désactive **Mon microphone** dans **Capture**. Le mode muet de SpokenMark ne modifie pas celui de l’appel. En mode automatique la détection utilise les sessions de micro et, sur le Web, les titres des fenêtres. Afficher l’onglet au début de la réunion. Une salle d’attente peut déclencher une capture et un appel en écoute seule peut être manqué. Les autres onglets d’un même navigateur peuvent être audibles. En mode manuel, toute la sortie sélectionnée est capturée.
 
+## Supprimer une transcription
+
+Dans **Transcriptions**, sélectionne la réunion, clique sur **Supprimer** et vérifie la date avant de confirmer. Le texte, les sous-titres, les repères des mots, les brouillons et les fragments de transcription rejoignent la Corbeille Windows dans un seul dossier. SpokenMark retire aussi l’index sémantique de cette réunion.
+
+La réunion reste dans la liste avec son audio et ses notes. Clique sur **Transcrire** pour recréer le texte. Le bouton de suppression est indisponible pendant un enregistrement ou un traitement, même en pause. Les copies exportées et les extraits déjà envoyés à un service externe restent chez leurs destinataires. Tes choix de partage MCP continuent de s’appliquer si tu retranscris la réunion.
+
 ## Suivre le mode muet
 
 **Rejoins simplement Teams ou Google Meet comme d’habitude.** Après le choix initial de l’enregistrement automatique avec ton micro, la détection et le suivi se lancent sans intervention dans Teams pour Windows, Teams web ou Google Meet, y compris en application web installée. Aucun profil spécial ni extension à configurer.

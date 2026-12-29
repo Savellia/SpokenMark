@@ -64,9 +64,11 @@ static class Speech {
   }
  }
  public static void Retry(string d){
-  if(Live(d)||File.Exists(PathIn(d,"pending")))return;
-  Save(PathIn(d,"attempt"),Guid.NewGuid().ToString("N"));
-  Queue(d);
+  TranscriptTrash.Change(delegate{
+   if(Live(d)||File.Exists(PathIn(d,"pending")))return;
+   Save(PathIn(d,"attempt"),Guid.NewGuid().ToString("N"));
+   Queue(d);
+  });
  }
  public static void Queue(string folder){
   Save(PathIn(folder,"etat.txt"),"En attente");Save(PathIn(folder,"pending"),"");

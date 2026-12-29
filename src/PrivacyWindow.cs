@@ -33,17 +33,18 @@ sealed class WelcomeChoice:SpokenForm {
  internal WelcomeChoice(){
   Text=Lang.T("SpokenMark   ·   Première ouverture","SpokenMark   ·   Welcome");Font=Ui.Face();BackColor=Ui.Paper;
   FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
-  AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(572,389);StartPosition=FormStartPosition.CenterScreen;
+  AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(572,455);StartPosition=FormStartPosition.CenterScreen;
   Ui.Mark(this,28,25,36);
   Ui.Text(this,Lang.T("Enregistrer automatiquement ?","Record meetings automatically?"),79,17,475,48,17,true);
   Ui.Text(this,Lang.T("SpokenMark peut enregistrer les participants et ton micro sur ce PC dès qu’il détecte un appel Teams ou Meet.","SpokenMark can record both sides of a Teams or Google Meet call on this PC as soon as it detects the call."),28,76,512,65,11);
   var card=Ui.Put(this,new Sheet(),28,152,516,114);
   Ui.Text(card,Lang.T("Micro coupé par défaut si muet ou état inconnu.","Mic off by default if muted or status is unknown."),15,8,486,40,10,true);
   Ui.Text(card,Lang.T("La sortie audio de secours peut inclure des notifications. Préviens les participants et obtiens les accords nécessaires.","Backup output capture may include notifications. Inform participants and obtain the necessary permissions."),15,45,486,57,10);
-  Ui.Text(this,Lang.T("Ton choix sera mémorisé. Tu pourras le modifier dans Capture.","Your choice will be saved. Change it in Record at any time."),28,274,516,37,10);
-  var manual=Ui.Action(this,Lang.T("Mode manuel","Manual mode"),28,323,179,42);
+  Ui.Text(this,Lang.T("En mode automatique, Chrome s’ouvrira une fois pour bloquer la mini-fenêtre automatique de Meet dans le profil ouvert.","In automatic mode, Chrome will open once to block automatic Picture-in-Picture for Meet in the profile it opens."),28,276,516,62,10);
+  Ui.Text(this,Lang.T("Ton choix sera mémorisé. Tu pourras le modifier dans Capture.","Your choice will be saved. Change it in Record at any time."),28,344,516,37,10);
+  var manual=Ui.Action(this,Lang.T("Mode manuel","Manual mode"),28,389,179,42);
   manual.DialogResult=DialogResult.No;CancelButton=manual;ActiveControl=manual;
-  Ui.Action(this,Lang.T("Activer avec mon micro","Enable with my microphone"),220,323,324,42,null,true).DialogResult=DialogResult.Yes;
+  Ui.Action(this,Lang.T("Activer avec mon micro","Enable with my microphone"),220,389,324,42,null,true).DialogResult=DialogResult.Yes;
  }
 }
 sealed class PrivacyWindow:SpokenForm {

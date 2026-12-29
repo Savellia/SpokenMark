@@ -56,9 +56,11 @@ class Entry {
    if(acquired){
     try{
      Application.EnableVisualStyles();
-     try{CaptureChoice.Ensure(CaptureChoice.Ask);}
+     bool setupChrome=false;
+     try{CaptureChoice.Ensure(delegate{setupChrome=CaptureChoice.Ask();return setupChrome;});}
      catch{Ui.Alert(null,Lang.T("Impossible de mémoriser le choix de capture. Aucun enregistrement ne démarrera.","The recording choice could not be saved. No recording will start."),Lang.T("Stockage indisponible","Storage unavailable"));return 1;}
      var app=new Dashboard(Array.IndexOf(args,"--tray")>=0);
+     if(setupChrome&&CaptureChoice.Follow)app.ConfigureMeetOnce();
      Modules.ResumeShare();
      Application.Run(app);
     }
@@ -191,12 +193,12 @@ class Detect { public static int Check(){   for(int i=0;i<30;i++){
 class Track {
  public long end;
  public Dictionary<long,short[]> blocks=new Dictionary<long,short[]>();
- public void Push(byte[] data,int size,WaveFormat fmt,long now,long written){
+ public void Push(byte[] data,int size,WaveFormat fmt,long now,long written,int offset=0,long earliest=0){
   int frames=size/fmt.BlockAlign, count=(int)Math.Round(frames*16000.0/fmt.SampleRate);
   if(count==0)return;
   long start=now-count;
-  if(Math.Abs(start-end)<1600)start=end;
-  start=Math.Max(0,start);
+  if(end>=earliest&&Math.Abs(start-end)<1600)start=end;
+  start=Math.Max(earliest,start);
   for(int i=0;i<count;i++){
    long pos=start+i;if(pos<written)continue;
    short[] block;
@@ -204,7 +206,7 @@ class Track {
    int from=i*frames/count,to=Math.Max(from+1,(i+1)*frames/count);
    double sum=0;
    for(int f=from;f<to;f++)for(int c=0;c<fmt.Channels;c++){
-    int j=f*fmt.BlockAlign+c*fmt.BitsPerSample/8;
+    int j=offset+f*fmt.BlockAlign+c*fmt.BitsPerSample/8;
     sum+=fmt.BitsPerSample==32?BitConverter.ToSingle(data,j)*32767:BitConverter.ToInt16(data,j);
    }
    block[pos%16000]=(short)Math.Max(-32768,Math.Min(32767,sum/((to-from)*fmt.Channels)));
@@ -321,9 +323,12 @@ class Capture : IDisposable {
  }
  void MicPacket(Track t,byte[] buffer,int bytes,WaveFormat fmt,long now){
   if(localOff||warning!="")return;
-  long samples=(long)Math.Ceiling((double)(bytes/fmt.BlockAlign)*16000/fmt.SampleRate);
-  if(timeline!=null&&!timeline.Accept(now,samples))return;
-  t.Push(buffer,bytes,fmt,now,written);
+  if(timeline==null){t.Push(buffer,bytes,fmt,now,written);return;}
+  long earliest;
+  int frames=bytes/fmt.BlockAlign;
+  int keep=timeline.EligibleFrames(now,frames,fmt.SampleRate,out earliest);
+  if(keep==0)return;
+  t.Push(buffer,keep*fmt.BlockAlign,fmt,now,written,(frames-keep)*fmt.BlockAlign,earliest);
  }
 #if TEST
  internal void TestState(MicState value,long first,long last){Observe(value,first,last);}
@@ -378,7 +383,8 @@ class Capture : IDisposable {
     var fmt=next.WaveFormat;
     if(fmt.Encoding!=WaveFormatEncoding.IeeeFloat&&!(fmt.Encoding==WaveFormatEncoding.Pcm&&fmt.BitsPerSample==16))throw new Exception();
     next.DataAvailable+=delegate(object sender,WaveInEventArgs a){
-     lock(gate)if(file!=null&&microphone==next)MicPacket(t,a.Buffer,a.BytesRecorded,fmt,clock.ElapsedMilliseconds*16);
+     long received=clock.ElapsedMilliseconds*16;
+     lock(gate)if(file!=null&&microphone==next)MicPacket(t,a.Buffer,a.BytesRecorded,fmt,received);
     };
     next.RecordingStopped+=delegate{lock(gate)if(microphone==next){ResetMic();warning=Lang.T("Micro interrompu","Microphone disconnected");}};
     next.StartRecording();
@@ -564,7 +570,9 @@ class Dashboard:SpokenForm {
  void SetLoss(bool lost){
   if(warnedUnknown==lost)return;
   warnedUnknown=lost;RefreshTray();
-  if(lost)tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),Lang.T("Reprise automatique dès que l’état du micro est confirmé. Les participants restent enregistrés.","Mic audio resumes automatically once confirmed. Incoming audio continues."),ToolTipIcon.Warning);
+  if(lost)tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),source=="Meet"?
+   Lang.T("Reviens dans l’onglet Meet. Le micro reprend dès confirmation. Les participants restent enregistrés.","Return to the Meet tab. The microphone resumes once confirmed. Incoming audio continues."):
+   Lang.T("Reprise automatique dès que l’état du micro est confirmé. Les participants restent enregistrés.","Mic audio resumes automatically once confirmed. Incoming audio continues."),ToolTipIcon.Warning);
  }
  bool warnedUnknown;
  int lastRebind=-20;
@@ -766,6 +774,21 @@ class Dashboard:SpokenForm {
 #endif
   try{Speech.Resume();}catch(Exception ex){detail.Text=ex.Message;}
  }
+ internal void ConfigureMeetOnce(){
+  if(ChromeMeetSetup.Chrome()==null)return;
+  EventHandler first=null;
+  first=delegate{
+   HandleCreated-=first;
+   BeginInvoke(new Action(delegate{
+    if(exiting||rec!=null||!auto.Checked||!mic.Checked||!syncMic.Checked)return;
+    ChromeMeetSetup.Start(this,delegate(ChromeMeetSetup.Result result){
+     if(!exiting)tray.ShowBalloonTip(6000,Lang.T("Mini-fenêtre Meet","Meet Picture-in-Picture"),
+      MeetPipSettings.Outcome(result),ToolTipIcon.Info);
+    });
+   }));
+  };
+  if(IsHandleCreated)first(this,EventArgs.Empty);else HandleCreated+=first;
+ }
  void SaveChoice(){
   try{CaptureChoice.Save(auto.Checked,mic.Checked);}
   catch{Ui.Alert(this,Lang.T("Ce choix est actif pour cette session seulement. Vérifie le dossier du profil avant de quitter.","This setting applies to this session only. Check your profile folder before quitting."),Lang.T("Préférence non enregistrée","Preference not saved"));}
@@ -857,7 +880,9 @@ class Dashboard:SpokenForm {
     ShowTime();if(previousWarning!=rec.warning){previousWarning=rec.warning;RefreshTray();tray.ShowBalloonTip(5000,"SpokenMark",previousWarning,ToolTipIcon.Warning);}detail.Text=(source==""?Lang.T("Sortie complète • arrêt manuel","All output • stop manually"):source+" • "+(rec.fallback?Lang.T("sortie complète","all output"):Detect.owner)+Lang.T(" • arrêt automatique"," • automatic stop"))+"\n"+(rec.warning!=""?rec.warning:current+" • "+(rec.level>30?Lang.T("Son reçu","Receiving audio"):Lang.T("Silence sur la piste distante","Remote track silent")));
     detail.BackColor=warnedUnknown?Color.FromArgb(255,239,210):Color.Transparent;
     detail.ForeColor=warnedUnknown?Color.FromArgb(122,63,0):Ui.Muted;
-    if(warnedUnknown&&rec.warning=="")detail.Text=Lang.T("Micro en pause. Affiche les commandes de la réunion pour rétablir le suivi.","Mic paused. Show the meeting controls to restore tracking.")+Environment.NewLine+current;
+    if(warnedUnknown&&rec.warning=="")detail.Text=(source=="Meet"?
+     Lang.T("Micro en pause. Reviens dans Meet. Aide dans Réglages → Mini-fenêtre Meet.","Mic paused. Return to Meet. See Settings → Meet Picture-in-Picture."):
+     Lang.T("Micro en pause. Affiche les commandes de la réunion pour rétablir le suivi.","Mic paused. Show the meeting controls to restore tracking."))+Environment.NewLine+current;
     if(rec.Time.TotalHours>=12){Fail(Lang.T("Limite de 12 h atteinte.","12-hour limit reached."));return;}
    }
    if(++cycles%10==0)RefreshCount();

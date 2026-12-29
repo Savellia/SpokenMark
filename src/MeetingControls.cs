@@ -8,7 +8,7 @@ using System.Windows.Automation;
 
 // Read only call controls in the recorder's process tree. Never click, bring
 // windows to the foreground or write accessible names, titles or URLs to disk.
-internal static class MeetingControls {
+internal static partial class MeetingControls {
  static readonly Regex space=new Regex(@"\s+",RegexOptions.CultureInvariant);
  static readonly Regex shortcut=new Regex(@"\s*[\(\[]?\s*(?:ctrl|control|contrôle)\s*\+\s*(?:(?:shift|maj|majuscule)\s*\+\s*)?[a-z]\s*[\)\]]?$");
  static string Clean(string value){
@@ -132,6 +132,65 @@ internal static class MeetingControls {
  internal static bool AcquirePair(string service,string primary,string pip,MicState a,MicState b){
   return service=="Meet"&&SameCall(service,primary,pip)&&a!=MicState.Unknown&&a==b;
  }
+ internal static bool AcquireChromePip(string primary,string pip,MicState a,MicState b,
+     bool liveTab,bool currentPage,bool currentPip){
+  return liveTab&&currentPage&&currentPip&&AcquirePair("Meet",primary,pip,a,b);
+ }
+ // Chrome creates and destroys the native window asynchronously on tab
+ // switches. Accelerate discovery only during a bounded transition, never
+ // extend an old microphone observation or change the browser's permission.
+ internal sealed class AutoPip {
+  bool initialized,selected;
+  long until;
+  internal void Observe(bool active,bool onTab,long now){
+   if(!active){initialized=false;until=0;return;}
+   if(initialized&&selected!=onTab)until=now+800;
+   initialized=true;selected=onTab;
+  }
+  internal int Delay(long now){return now<until?20:80;}
+ }
+ // A Document PiP page really is about:blank. Do not add that URL to the
+ // allowlist. Its origin must instead come from Chrome's own frame outside
+ // all web documents, and its room must match an already verified HTTPS page.
+ static readonly Regex roomCode=new Regex(@"(?<![a-z0-9-])[a-z]{3}-[a-z]{4}-[a-z]{3}(?![a-z0-9-])",RegexOptions.CultureInvariant);
+ internal static string Room(string label){
+  if(String.IsNullOrEmpty(label)||label.Length>512)return "";
+  var codes=roomCode.Matches(label);
+  return codes.Count==1?"meet.google.com/"+codes[0].Value:"";
+ }
+ internal static bool PipEvidence(string process,bool compact,string document,string trustedHost,
+     string back,string title,string original,bool outside){
+  string action=Clean(back);
+  return process=="chrome"&&compact&&outside&&document=="about:blank"&&trustedHost=="meet.google.com"&&
+   (action=="retour à l'onglet"||action=="revenir à l'onglet"||action=="back to tab"||action=="return to tab")&&
+   SameCall("Meet",original,Room(title));
+ }
+ static bool BrowserElement(AutomationElement e){
+  if(e==null)return false;
+  var p=docTree.GetParent(e);
+  return p==null||p.Current.ControlType!=ControlType.Document;
+ }
+ // Pin the original browser tab, never an arbitrary page with a matching title.
+ static AutomationElement RoomTab(AutomationElement root,string room){
+  AutomationElement found=null;
+  if(!SameCall("Meet",room,room))return null;
+  foreach(AutomationElement tab in root.FindAll(TreeScope.Descendants,tabs)){
+   if(Room(tab.Current.Name)!=room||!BrowserElement(tab))continue;
+   if(found!=null)return null;
+   found=tab;
+  }
+  return found;
+ }
+ static readonly Condition nativeWindow=new PropertyCondition(AutomationElement.NativeWindowHandleProperty,0,PropertyConditionFlags.None);
+ static bool AttachedTo(AutomationElement e,IntPtr h){
+  if(e==null||h==IntPtr.Zero)return false;
+  var top=new TreeWalker(new NotCondition(nativeWindow)).GetParent(e);
+  return top!=null&&top.Current.NativeWindowHandle!=0&&GetAncestor(new IntPtr(top.Current.NativeWindowHandle),2)==h;
+ }
+ static bool LiveTab(AutomationElement tab,IntPtr h,string room){
+  return tab!=null&&tab.Current.ControlType==ControlType.TabItem&&Room(tab.Current.Name)==room&&
+   BrowserElement(tab)&&AttachedTo(tab,h);
+ }
  static CacheRequest Properties(){
   var r=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.Full};
   r.Add(AutomationElement.NativeWindowHandleProperty);
@@ -176,7 +235,28 @@ internal static class MeetingControls {
   internal IntPtr h;
   internal bool small,iconic,nested,continuation;
   internal string key="";
-  internal AutomationElement page,microphone,leave;
+  internal AutomationElement page,microphone,leave,host,back,tab;
+  internal bool BlankPip{get{return host!=null&&back!=null;}}
+  internal bool ValidatePip(string process,string room){
+   if(!BlankPip||!small||!Compact(h)||!back.Current.IsEnabled||host.Current.IsOffscreen)return false;
+   return PipEvidence(process,true,Address(page),host.Current.Name,back.Current.Name,Title(h),room,
+    BrowserElement(host)&&BrowserElement(back)&&AttachedTo(host,h)&&AttachedTo(back,h));
+  }
+  internal bool LinkPip(AutomationElement root,string process,string room){
+   if(!small||process!="chrome"||Address(page)!="about:blank"||!SameCall("Meet",room,Room(Title(h))))return false;
+   var labels=new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text),buttons);
+   foreach(AutomationElement el in root.FindAll(TreeScope.Descendants,labels)){
+    string label=el.Current.Name;
+    if(el.Current.ControlType==ControlType.Text&&label=="meet.google.com"&&BrowserElement(el)){
+     if(host!=null)return false;host=el;
+    }else if(el.Current.ControlType==ControlType.Button&&
+      PipEvidence(process,true,"about:blank","meet.google.com",label,Title(h),room,true)&&BrowserElement(el)){
+     if(back!=null)return false;back=el;
+    }
+   }
+   if(!ValidatePip(process,room))return false;
+   key=room;return true;
+  }
   internal MicState result;
   internal bool call;
   internal bool Usable{get{return result!=MicState.Unknown&&microphone!=null&&leave!=null;}}
@@ -233,7 +313,7 @@ internal static class MeetingControls {
    System.Threading.Interlocked.Increment(ref revision);
    try{wake.Set();}catch(ObjectDisposedException){}
   }
-  internal bool Wait(){return wake.WaitOne(120);}
+  internal bool Wait(int ms){return wake.WaitOne(ms);}
   void Add(AutomationElement e,params AutomationProperty[] properties){
    if(e==null)return;
    try{Automation.AddAutomationPropertyChangedEventHandler(e,TreeScope.Element,changed,properties);watched.Add(e);}catch{}
@@ -255,7 +335,41 @@ internal static class MeetingControls {
   }
   public void Dispose(){Clear();wake.Dispose();}
  }
- sealed class Reader:IDisposable {
+ // Bind once to the browser's own tab, the HTTPS document and its two
+ // call controls. Cache object identities only. Switching tabs never
+ // transfers trust to a second window or extends a prior observation.
+ internal static MicState MainControl(bool valid,string key,string address,string tab,
+     string first,string second,string leave,bool micEnabled,bool exitEnabled){
+  if(!valid||!SameCall("Meet",key,PageKey("Meet",address))||
+     !SameCall("Meet",key,Room(tab))||!micEnabled||!exitEnabled)return MicState.Unknown;
+  var pair=new Buttons("Meet");
+  if(pair.Add(first,"",true)!=1||pair.Add(leave,"",true)!=2||
+     pair.Result!=ReadAction("Meet",second,""))return MicState.Unknown;
+  return pair.Result;
+ }
+ internal static bool OtherWindow(bool primary,bool compact,bool meet,string title,string key){
+  // A PiP for this room can be created or destroyed during a read.
+  // Never query its document. Reject a competing call instead.
+  if(!meet)return false;
+  return (!primary&&!compact)||!SameCall("Meet",key,Room(title));
+ }
+ // A changed label is a wake-up hint only. The original controls, tab,
+ // HTTPS origin and competing windows still have to pass the full check.
+ internal sealed class MeetCadence {
+  MicState previous;
+  int next=-1;
+  internal bool WasKnown{get{return previous!=MicState.Unknown;}}
+  internal bool ProbeMuted{get{return previous==MicState.Muted;}}
+  internal void Observed(MicState value){
+   // The timeline uses whole milliseconds. Two positive reads sharing
+   // one boundary bracket zero samples. Give the second one a new tick.
+   next=value==previous?-1:value==MicState.Open?1:value==MicState.Unknown?0:-1;
+   previous=value;
+  }
+  internal int Delay(int normal){return next<0?normal:next;}
+  internal const int MutedProbeMs=12;
+ }
+ sealed partial class Reader:IDisposable {
   readonly int pid;
   readonly bool native;
   readonly string service,process;
@@ -265,6 +379,7 @@ internal static class MeetingControls {
   readonly System.Diagnostics.Stopwatch age=new System.Diagnostics.Stopwatch();
   string key="";
   View main,mini,visibleMeet;
+  AutomationElement anchor;
   List<IntPtr> known;
   internal Reader(int id,string app){
    pid=id;service=app;process=Detect.Name(pid);
@@ -272,12 +387,33 @@ internal static class MeetingControls {
   }
   internal long Window{get{return binding.Window;}}
   IntPtr Primary{get{return new IntPtr(Window);}}
-  internal bool Wait(){return signals.Wait();}
+  bool ChromeMeet{get{return service=="Meet"&&process=="chrome";}}
+  readonly AutoPip pipSwitch=new AutoPip();
+  readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+  readonly MeetCadence cadence=new MeetCadence();
+  internal bool Wait(){
+   if(!ChromeMeet)return signals.Wait(120);
+   int delay=cadence.Delay(pipSwitch.Delay(clock.ElapsedMilliseconds));
+   if(delay==0)return false;
+   if(pinned==null||!cadence.ProbeMuted)return signals.Wait(delay);
+   // Poll only the already verified microphone name between full reads.
+   // Neither this probe nor the previous state can admit any samples.
+   long until=clock.ElapsedMilliseconds+delay;
+   for(;;){
+    long remaining=until-clock.ElapsedMilliseconds;
+    if(remaining<=0)return false;
+    if(signals.Wait((int)Math.Min(remaining,MeetCadence.MutedProbeMs)))return true;
+    if(clock.ElapsedMilliseconds>=until)return false;
+    try{if(ReadAction("Meet",pinned.microphone.Current.Name,"")!=MicState.Muted)return false;}
+    catch{return false;}
+   }
+  }
   bool Eligible(IntPtr h){return native||Detect.Match(process,Title(h))==service;}
   List<IntPtr> Windows(){
    var list=new List<IntPtr>();
    if(!EnumWindows(delegate(IntPtr h,IntPtr unused){
-    if(Owned(pid,h)&&IsWindowVisible(h)&&(Eligible(h)||(Window!=0&&Compact(h))))list.Add(h);
+    if(Owned(pid,h)&&IsWindowVisible(h)&&(ChromeMeet?!Compact(h)&&Eligible(h):
+       Eligible(h)||(Window!=0&&Compact(h))))list.Add(h);
     return true;
    },IntPtr.Zero))throw new InvalidOperationException();
    return list;
@@ -285,9 +421,10 @@ internal static class MeetingControls {
   bool Valid(View v){
    if(!Owned(pid,v.h)||!IsWindowVisible(v.h)||v.iconic!=IsIconic(v.h)||v.small!=Compact(v.h))return false;
    if(native)return true;
+   if(v.BlankPip)return service=="Meet"&&v.ValidatePip(process,Window==0?v.key:key);
    return (v.small||Eligible(v.h))&&v.key.Length>0&&PageKey(service,Address(v.page))==v.key;
   }
-  View Discover(IntPtr h){
+  View Discover(IntPtr h,string primaryRoom){
    var v=new View{h=h,small=Compact(h),iconic=IsIconic(h)};
    var root=AutomationElement.FromHandle(h);
    if(root==null||root.Current.ProcessId!=pid)throw new InvalidOperationException();
@@ -302,7 +439,12 @@ internal static class MeetingControls {
      v.page=docs[0];
     }
     v.key=PageKey(service,Address(v.page));
-    if(v.key==""||SeveralTabs(root))return null;
+    if(v.key==""){
+     if(service!="Meet"||!v.LinkPip(root,process,primaryRoom))return null;
+    }else{
+     if(SeveralTabs(root))return null;
+     if(service=="Meet"&&process=="chrome"&&!v.small)v.tab=RoomTab(root,v.key);
+    }
     v.continuation=service=="Meet"&&v.iconic&&h==Primary&&visibleMeet!=null&&
       Eligible(h)&&SameCall("Meet",key,v.key)&&Automation.Compare(visibleMeet.page,v.page)&&v.page.Current.IsOffscreen;
    }
@@ -312,7 +454,10 @@ internal static class MeetingControls {
       Identical(visibleMeet,v),key,v.key)){
     v.continuation=false;v.microphone=null;v.leave=null;v.result=MicState.Unknown;v.call=false;
    }
-   if(!Valid(v))throw new InvalidOperationException();
+   if(!Valid(v)){
+    if(ChromeMeet&&v.iconic!=IsIconic(h))throw new ElementNotAvailableException();
+    throw new InvalidOperationException();
+   }
    return v;
   }
   static bool Identical(View a,View b){
@@ -321,13 +466,82 @@ internal static class MeetingControls {
    try{return Automation.Compare(a.microphone,b.microphone)&&Automation.Compare(a.leave,b.leave)&&Automation.Compare(a.page,b.page);}catch{return false;}
   }
   void Forget(){known=null;main=null;mini=null;visibleMeet=null;signals.Clear();}
+  View pinned;
+  static CacheRequest PinnedProperties(){
+   var c=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.None};
+   c.Add(AutomationElement.NameProperty);c.Add(AutomationElement.ControlTypeProperty);
+   c.Add(AutomationElement.IsEnabledProperty);c.Add(AutomationElement.ProcessIdProperty);
+   return c;
+  }
+  readonly CacheRequest pinnedProperties=PinnedProperties();
+  bool OnlyOriginal(){
+   if(pinned==null||pinned.h!=Primary||!Owned(pid,Primary)||!IsWindowVisible(Primary))return false;
+   bool clear=true;
+   bool ok=EnumWindows(delegate(IntPtr h,IntPtr unused){
+    if(!Owned(pid,h)||!IsWindowVisible(h))return true;
+    string title=Title(h);
+    bool meeting=Detect.Match(process,title)=="Meet";
+    if(!OtherWindow(h==Primary,meeting&&Compact(h),meeting,title,key))return true;
+    clear=false;return false;
+   },IntPtr.Zero);
+   return ok&&clear;
+  }
+  MicState Original(out bool intact){
+   intact=false;
+   if(!OnlyOriginal())return MicState.Unknown;
+   var v=pinned;
+   if(!SameCall("Meet",key,v.key))return MicState.Unknown;
+   // Query the live providers directly, including when Chrome has detached
+   // the document from the active window. Do not query the active page.
+   // GetUpdatedCache performs a NEW provider request for this poll only.
+   // The tab itself was verified as part of browser chrome at binding.
+   var m=v.microphone.GetUpdatedCache(pinnedProperties).Cached;
+   var l=v.leave.GetUpdatedCache(pinnedProperties).Cached;
+   var t=v.tab.GetUpdatedCache(pinnedProperties).Cached;
+   if(t.ControlType!=ControlType.TabItem||t.ProcessId!=pid||!AttachedTo(v.tab,v.h))return MicState.Unknown;
+   string first=m.Name,leave=l.Name,tab=t.Name;
+   bool enabled=m.IsEnabled&&m.ControlType==ControlType.Button&&m.ProcessId==pid;
+   bool exit=l.IsEnabled&&l.ControlType==ControlType.Button&&l.ProcessId==pid;
+   string address=Address(v.page);
+   string second=v.microphone.Current.Name;
+   intact=OnlyOriginal()&&SameCall("Meet",key,PageKey("Meet",address))&&SameCall("Meet",key,Room(tab));
+   return MainControl(intact,key,address,tab,first,second,leave,enabled,exit);
+  }
   internal MicState Read(){
+   if(!ChromeMeet)return Sample(true);
+   var state=ReadChrome();
+   cadence.Observed(state);
+   return state;
+  }
+  MicState ReadChrome(){
+   try{
+    if(pinned!=null){
+     bool intact;
+     var state=Original(out intact);
+     // A mixed read still closes this interval. Retry the original identities
+     // once immediately before paying for a full visible-page discovery.
+     if(state!=MicState.Unknown||(intact&&(cadence.WasKnown||!Eligible(Primary))))return state;
+     // Rebind lost controls through the visible original page only.
+     pinned=null;Forget();return MicState.Unknown;
+    }
+    if(Window!=0&&(!Owned(pid,Primary)||!IsWindowVisible(Primary)||!Eligible(Primary)))
+     return MicState.Unknown;
+    var result=Sample(true);
+    if(result==MicState.Unknown||main==null||!main.Usable||main.small||main.iconic||
+       main.h!=Primary||!LiveTab(main.tab,Primary,key))return MicState.Unknown;
+    pinned=main;
+    if(!OnlyOriginal()){pinned=null;return MicState.Unknown;}
+    return result;
+   }catch{pinned=null;Forget();return MicState.Unknown;}
+  }
+  MicState Sample(bool retry){
    int before=signals.Revision;
    MicState value=MicState.Unknown;
    try{
     if(!native&&Detect.Match(process,service=="Meet"?"Google Meet":"Microsoft Teams")!=service)return value;
     if(Window!=0&&!Owned(pid,Primary)){Forget();return value;}
-    if(visibleMeet!=null&&(!IsWindowVisible(Primary)||!Eligible(Primary)))visibleMeet=null;
+    if(ChromeMeet)pipSwitch.Observe(Window!=0&&anchor!=null,Window!=0&&Eligible(Primary),clock.ElapsedMilliseconds);
+    if(visibleMeet!=null&&!IsWindowVisible(Primary))visibleMeet=null;
     var list=Windows();
     bool fast=!signals.Rebuild&&known!=null&&list.Count==known.Count&&age.ElapsedMilliseconds<2500;
     if(fast)foreach(var h in list)if(!known.Contains(h)){fast=false;break;}
@@ -339,8 +553,12 @@ internal static class MeetingControls {
      }
     }else{
      View a=null,b=null;
+     // Z-order usually places the PiP first. After a reader restart, resolve
+     // the HTTPS page first, then require both controls to agree before binding.
+     if(ChromeMeet&&Window==0&&list.Count>1)
+      list=MainFirst(list);
      foreach(var h in list){
-      var v=Discover(h);
+      var v=Discover(h,Window!=0?key:a!=null&&a.Usable?a.key:"");
       if(v==null){
        if(Eligible(h)){Forget();return MicState.Unknown;}
        continue;
@@ -362,10 +580,17 @@ internal static class MeetingControls {
      // Never acquire a new call from a floating toolbar alone.
      if(Window==0){
       if(a==null||!a.Usable||(b!=null&&!AcquirePair(service,a.key,b.key,a.result,b.result))){Forget();return MicState.Unknown;}
+      if(b!=null&&b.BlankPip&&!AcquireChromePip(a.key,b.key,a.result,b.result,
+         LiveTab(a.tab,a.h,a.key),Valid(a),Valid(b))){Forget();return MicState.Unknown;}
       key=a.key;
      }
+     // While Chrome is creating the new PiP its hidden document can still
+     // return stale buttons. Discard these, preserve only the tab identity.
      if(a==null&&b==null){Forget();return MicState.Unknown;}
-     if(!Identical(main,a)||!Identical(mini,b))signals.Watch(a,b,!native);
+     // Synchronous Chromium accessibility subscription/removal may itself
+     // stall during a toolbar rebuild. Sample fresh values on a short cadence
+     // instead. Never lengthen the freshness deadline to cover a slow read.
+     if(!ChromeMeet&&(!Identical(main,a)||!Identical(mini,b)))signals.Watch(a,b,!native);
      main=a;mini=b;known=list;age.Restart();
     }
     value=main==null?MicState.Unknown:main.result;
@@ -381,13 +606,31 @@ internal static class MeetingControls {
        main!=null&&AcquirePair(service,main.key,mini.key,main.result,mini.result):native?
        GetWindow(mini.h,4)==Primary||(main!=null&&main.Usable&&main.iconic):
        SameCall(service,key,mini.key);
+     if(mini.BlankPip&&main==null&&(!IsWindowVisible(Primary)||!LiveTab(anchor,Primary,key)))linked=false;
      value=Pair(linked,value,mini.result);
     }
     if(signals.Revision!=before)return MicState.Unknown;
     if(value==MicState.Unknown)known=null;
-    else if(service=="Meet"&&main!=null&&main.Usable&&!main.iconic&&!main.small)visibleMeet=main;
+    else if(service=="Meet"&&main!=null&&main.Usable&&!main.iconic&&!main.small){
+     visibleMeet=main;anchor=main.tab;
+    }
     return binding.Resolve(1,main!=null?main.h:Primary,value);
+   }catch(ElementNotAvailableException){
+    // Chrome can replace its UIA provider while switching windows. A single
+    // full discovery fits inside the original sample deadline. No previous
+    // decision is returned. The old pair is only used for identity on minimize.
+    if(retry&&ChromeMeet&&Window!=0&&Owned(pid,Primary)&&IsWindowVisible(Primary)&&Eligible(Primary)){
+     main=null;mini=null;known=null;
+     return Sample(false);
+    }
+    Forget();return MicState.Unknown;
    }catch{Forget();return MicState.Unknown;}
+  }
+  static List<IntPtr> MainFirst(List<IntPtr> windows){
+   var ordered=new List<IntPtr>();
+   var small=new List<IntPtr>();
+   foreach(var h in windows)(Compact(h)?small:ordered).Add(h);
+   ordered.AddRange(small);return ordered;
   }
   public void Dispose(){signals.Dispose();}
  }

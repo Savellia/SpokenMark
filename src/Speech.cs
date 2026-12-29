@@ -35,6 +35,38 @@ sealed class AdvancedSettings:SpokenForm {
   launch.Name="OpenDedicated";launch.Enabled=available;
  }
 }
+// The site setting is per Chrome profile. The runtime monitor never opens a browser.
+sealed class MeetPipSettings:SpokenForm {
+ internal const string MeetPermissions=ChromeMeetSetup.Page;
+ internal static string Outcome(ChromeMeetSetup.Result result){
+  if(result==ChromeMeetSetup.Result.Blocked)return Lang.T("Ouverture automatique bloquée pour Meet dans ce profil Chrome.","Automatic Picture-in-Picture blocked for Meet in this Chrome profile.");
+  if(result==ChromeMeetSetup.Result.AlreadyBlocked)return Lang.T("Déjà bloquée pour Meet dans ce profil Chrome.","Already blocked for Meet in this Chrome profile.");
+  return Lang.T("Réglage non confirmé. Dans Chrome, ouvre les paramètres du site meet.google.com et bloque « Picture-in-picture automatique ».","Could not confirm. In Chrome, open site settings for meet.google.com and block Automatic picture-in-picture.");
+ }
+ internal MeetPipSettings(){
+  Text=Lang.T("Mini-fenêtre Meet","Meet Picture-in-Picture");
+  StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;
+  ShowInTaskbar=false;MaximizeBox=MinimizeBox=false;BackColor=Ui.Paper;
+  AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
+  ClientSize=new Size(572,358);Font=Ui.Face();
+  Ui.Text(this,Lang.T("Éviter les coupures du micro","Prevent microphone gaps"),24,16,524,38,16,true);
+  Ui.Text(this,Lang.T("SpokenMark suit le micro depuis l’onglet Meet. L’ouverture automatique de la mini-fenêtre peut interrompre ce suivi.",
+   "SpokenMark follows the microphone in the Meet tab. Automatic Picture-in-Picture can interrupt tracking."),25,58,522,62);
+  Ui.Text(this,Lang.T("Chrome va s’ouvrir pour bloquer la mini-fenêtre automatique de meet.google.com dans le profil qu’il choisit.",
+   "Chrome will open to block automatic Picture-in-Picture for meet.google.com in the profile it selects."),25,126,522,68,10,true);
+  var status=Ui.Text(this,Lang.T("Les autres sites gardent leurs réglages. Si le suivi se perd, la piste micro reste en pause jusqu’à confirmation.",
+   "Other sites keep their settings. If tracking is lost, the microphone track pauses until its state is confirmed."),25,206,522,84,10);
+  var cancel=Ui.Action(this,Lang.T("Fermer","Close"),24,299,129,39);
+  CancelButton=cancel;cancel.DialogResult=DialogResult.Cancel;
+  var setup=Ui.Action(this,Lang.T("Configurer Chrome pour Meet","Set up Chrome for Meet"),170,299,376,39,null,true);
+  setup.Name="MeetPipPermission";
+  setup.Click+=delegate{
+   status.Text=Lang.T("Vérification en cours… Laisse la fenêtre Chrome au premier plan.","Checking… Keep the Chrome window in front.");
+   setup.Enabled=false;
+   ChromeMeetSetup.Start(this,delegate(ChromeMeetSetup.Result r){status.Text=Outcome(r);setup.Enabled=true;});
+  };
+ }
+}
 class Preferences:UserControl {
  static string Flag(string name){return Path.Combine(Path.GetDirectoryName(Speech.Root),name);}
  public static bool Flac{get{return !File.Exists(Flag("wav"));}}
@@ -42,8 +74,11 @@ class Preferences:UserControl {
  static void Set(string name,bool check){if(check)File.WriteAllText(Flag(name),"");else if(File.Exists(Flag(name)))File.Delete(Flag(name));}
  public Preferences(ComboBox output,Action advanced=null){
   Directory.CreateDirectory(Speech.Root);Dock=DockStyle.Fill;Size=new Size(1032,622);BackColor=Ui.Paper;Font=Ui.Face();ForeColor=Ui.Ink;
-  Ui.Text(this,Lang.T("Réglages","Settings"),26,15,278,42,19,true);
-  Ui.Text(this,Lang.T("Enregistrés sur ce PC.","Saved on this PC."),28,56,260,23);
+  Ui.Text(this,Lang.T("Réglages","Settings"),26,15,200,42,19,true);
+  Ui.Text(this,Lang.T("Enregistrés sur ce PC.","Saved on this PC."),28,56,202,23);
+  Ui.Action(this,Lang.T("Mini-fenêtre Meet","Meet Picture-in-Picture"),240,23,192,41,delegate{
+   using(var window=new MeetPipSettings())window.ShowDialog(FindForm());
+  },false,Ui.RT).Name="MeetPipButton";
   var more=Ui.Action(this,Lang.T("Avancé","Advanced"),444,23,133,41,advanced,false,Ui.RT);
   more.Name="AdvancedButton";more.Enabled=advanced!=null;
   Ui.Action(this,Lang.T("À propos","About"),589,23,134,41,()=>AboutWindow.Open(FindForm()),false,Ui.RT).Name="AboutButton";

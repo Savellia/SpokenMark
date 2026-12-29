@@ -88,6 +88,43 @@ static class PolicyTests {
    Check(PlaybackCue.Find(txt,txt.IndexOf("Merci"),srt).Refine(wave)==1730,"Ambiguous pauses preserve subtitle time");
   }
  }
+ static void OriginalTabSoak(string url,string key,string title){
+  // 75 minutes on a simulated 16 kHz clock, one reading every 100 ms.
+  // Each block lies between two readings. Only Open -> Open is eligible.
+  var t=new MicTimeline();
+  var block=new short[1600];
+  int pass=0,stop=0,expired=0;
+  bool previous=false;
+  for(int n=0;n<=45000;n++){
+   long at=(long)n*1600;
+   bool hidden=(n/13)%2!=0;
+   bool miniature=hidden&&(n/65)%2==0;
+   bool candidate=(n/57)%3!=0;
+   bool competitor=n%491==35;
+   bool race=n%199==42;
+   bool absent=n%239==6;
+   bool late=n%661==60;
+   string mode=candidate?"Turn off microphone":"Turn on microphone";
+   bool safe=!MeetingControls.OtherWindow(false,miniature,miniature,title,key)&&
+      !MeetingControls.OtherWindow(false,false,competitor,title,key);
+   MicState value=MeetingControls.MainControl(safe,key,url,title,mode,
+    race?(candidate?"Turn on microphone":"Turn off microphone"):mode,
+    absent?"":"Leave call",true,true);
+   if(late){value=MicState.Unknown;expired++;}
+   t.Observe(value,at,at);
+   bool current=candidate&&!competitor&&!race&&!absent&&!late;
+   if(n!=0){
+    for(int k=0;k<block.Length;k++)block[k]=567;
+    t.Filter(block,at-block.Length,block.Length);
+    int expected=previous&&current?567:0;
+    if(expected>0)pass++;else stop++;
+    for(int k=0;k<block.Length;k++)if(block[k]!=expected)
+     throw new Exception("Unexpected original-tab PCM at "+n);
+   }
+   previous=current;
+  }
+  Check(pass>27000&&stop>14500&&expired>60,"75 simulated minutes, 45000 synthetic PCM blocks including conflicts, mute and expiration");
+ }
  static void MuteTests(){
   foreach(string app in new[]{"Teams","Meet"}){
    foreach(string s in new[]{"Turn off microphone (Ctrl + d)","Mute mic (Ctrl+Shift+M)","Désactiver le micro (Ctrl + Maj + M)","Couper le micro"})
@@ -116,11 +153,77 @@ static class PolicyTests {
    !MeetingControls.Origin("Teams","https://meet.google.com/")&&!MeetingControls.Origin("Meet",null),"Verified meeting origins only");
   string exampleCall="https://meet.google.com/"+new string('a',3)+"-"+new string('b',4)+"-"+new string('c',3);
   string meetKey=MeetingControls.PageKey("Meet",exampleCall+"?source=fixture");
+  string chromeTitle="Meet – "+meetKey.Substring(meetKey.IndexOf('/')+1);
+  string otherTitle=chromeTitle.Replace("bbbb","dddd");
+  Check(!MeetingControls.OtherWindow(false,true,true,chromeTitle,meetKey)&&
+        !MeetingControls.OtherWindow(true,false,false,"Another tab",meetKey)&&
+        !MeetingControls.OtherWindow(true,false,true,chromeTitle,meetKey),"Same room miniature and ordinary tab changes are neutral");
+  Check(MeetingControls.OtherWindow(false,true,true,otherTitle,meetKey)&&
+        MeetingControls.OtherWindow(false,false,true,chromeTitle,meetKey)&&
+        MeetingControls.OtherWindow(true,false,true,otherTitle,meetKey),"Two possible meetings never authorize audio");
+  for(int mask=0;mask<256;mask++){
+   foreach(bool open in new[]{true,false}){
+    string label=open?"Désactiver le micro":"Activer le micro";
+    var status=MeetingControls.MainControl((mask&1)==0,meetKey,
+      (mask&2)==0?exampleCall:"about:blank",(mask&4)==0?chromeTitle:otherTitle,
+      (mask&8)==0?label:"unrecognized",(mask&16)==0?label:(open?"Activer le micro":"Désactiver le micro"),
+      (mask&32)==0?"Quitter l'appel":"Join now",(mask&64)==0,(mask&128)==0);
+    if(status!=(mask==0?(open?MicState.Open:MicState.Muted):MicState.Unknown))
+     throw new Exception("Invalid original control state: "+mask);
+   }
+  }
+  Check(true,"Original Chrome document and controls must agree across both reads (512 cases)");
+  OriginalTabSoak(exampleCall,meetKey,chromeTitle);
+  Check(MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Retour à l’onglet",chromeTitle,meetKey,true)&&
+        MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Back to tab",chromeTitle,meetKey,true),
+        "French and English Chrome PiP must match an already verified HTTPS meeting");
+  foreach(string invalid in new[]{"","meet.google.com.example.org","meet-google.com","http://meet.google.com","meet.google.com:9000"})
+   if(MeetingControls.PipEvidence("chrome",true,"about:blank",invalid,"Back to tab",chromeTitle,meetKey,true))throw new Exception("Wrong PiP origin");
+  Check(!MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Back to tab",chromeTitle,meetKey,false)&&
+        !MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Back to tab",chromeTitle+" "+chromeTitle,meetKey,true)&&
+        !MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Back to tab",chromeTitle,meetKey+"x",true)&&
+        !MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Close",chromeTitle,meetKey,true)&&
+        !MeetingControls.PipEvidence("chrome",false,"about:blank","meet.google.com","Back to tab",chromeTitle,meetKey,true)&&
+        !MeetingControls.PipEvidence("other",true,"about:blank","meet.google.com","Back to tab",chromeTitle,meetKey,true)&&
+        !MeetingControls.PipEvidence("chrome",true,exampleCall,"meet.google.com","Back to tab",chromeTitle,meetKey,true)&&
+        !MeetingControls.Origin("Meet","about:blank"),"Reject unverified PiP frames, duplicate rooms, mismatched calls and missing browser controls");
   Check(MeetingControls.AcquirePair("Meet",meetKey,meetKey,MicState.Open,MicState.Open)&&
     !MeetingControls.AcquirePair("Meet",meetKey,meetKey,MicState.Muted,MicState.Open)&&
     !MeetingControls.AcquirePair("Meet",meetKey,meetKey+"x",MicState.Open,MicState.Open)&&
     !MeetingControls.AcquirePair("Teams",meetKey,meetKey,MicState.Open,MicState.Open),
     "Initial Meet window and floating toolbar require an exact matching call and state");
+  for(int mask=0;mask<8;mask++){
+   foreach(MicState a in Enum.GetValues(typeof(MicState)))
+   foreach(MicState b in Enum.GetValues(typeof(MicState))){
+    bool ok=MeetingControls.AcquireChromePip(meetKey,meetKey,a,b,(mask&1)!=0,(mask&2)!=0,(mask&4)!=0);
+    if(ok!=(mask==7&&a!=MicState.Unknown&&a==b))throw new Exception("Chrome PiP reacquisition");
+   }
+  }
+  Check(!MeetingControls.AcquireChromePip(meetKey,meetKey+"x",MicState.Open,MicState.Open,true,true,true)&&
+    !MeetingControls.AcquireChromePip("","",MicState.Open,MicState.Open,true,true,true),
+    "Chrome PiP restart requires current tab, page, frame and matching state in the same room (74 cases)");
+  var autoPip=new MeetingControls.AutoPip();
+  autoPip.Observe(false,false,1);autoPip.Observe(true,true,2);
+  Check(autoPip.Delay(2)==80,"No extra polling before a verified Chrome tab switch");
+  autoPip.Observe(true,false,100);autoPip.Observe(true,false,850);
+  Check(autoPip.Delay(100)==20&&autoPip.Delay(899)==20&&autoPip.Delay(900)==80,
+    "Wait for native PiP without permanently increasing polling");
+  autoPip.Observe(true,true,940);autoPip.Observe(true,false,1000);
+  Check(autoPip.Delay(1750)==20&&autoPip.Delay(1800)==80,"Repeated tab switches restart a bounded discovery interval");
+  autoPip.Observe(true,true,2000);autoPip.Observe(false,false,2020);
+  Check(autoPip.Delay(2020)==80&&MeetingControls.Pair(true,MicState.Open,MicState.Unknown)==MicState.Unknown,
+    "Lost anchor or incomplete PiP never inherits the open state");
+  Check(MicWatcher.FreshReply("1:99",true)=="?"&&MicWatcher.FreshReply("0:99",true)=="?"&&
+        MicWatcher.FreshReply("1:99",false)=="1:99"&&MicWatcher.FreshReply(null,true)==null,
+    "Delayed PiP replies cannot reopen the mic or bind a different window");
+  var transition=new MicTimeline();
+  transition.Observe(MicState.Open,0,10);transition.Observe(MicState.Open,100,150);
+  transition.Observe(MicState.Unknown,7350,7350);transition.Observe(MicState.Unknown,15000,15000);
+  transition.Observe(MicState.Open,16000,16005);
+  Check(!transition.Ready(16005)&&!transition.Confirmed(8000),"No audio through an expired automatic PiP transition");
+  transition.Observe(MicState.Open,16200,16210);
+  Check(transition.Ready(16210)&&!transition.Confirmed(15990)&&transition.Confirmed(16010),
+    "Automatic PiP needs two fresh reads to resume after a delay");
   for(int mask=0;mask<64;mask++){
    bool ok=MeetingControls.MinimizedPair((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,
     (mask&16)!=0,(mask&32)!=0,meetKey,meetKey);
@@ -157,7 +260,9 @@ static class PolicyTests {
   var timeline=new MicTimeline();
   Check(!timeline.Ready(0)&&timeline.At(1)==MicState.Unknown,"No mic on startup");
   timeline.Observe(MicState.Open,100,200);
-  Check(!timeline.Ready(201)&&!timeline.Accept(300,120),"No packet spanning unmute");
+  long earliest;
+  Check(!timeline.Ready(201)&&timeline.EligibleFrames(300,120,16000,out earliest)==100&&earliest==200,
+   "Discard pre-unmute frames even when an input packet straddles the change");
   timeline.Observe(MicState.Open,400,410);
   Check(timeline.Ready(410)&&!timeline.Ready(13000),"Freshness expires without a reply");
   timeline.Observe(MicState.Open,18000,18001);
@@ -166,8 +271,62 @@ static class PolicyTests {
   Check(!timeline.Ready(34001),"Reject slow scans");
   timeline.Observe(MicState.Open,35000,35000);timeline.Observe(MicState.Open,35100,35100);timeline.Reset();
   Check(!timeline.Ready(35200),"Device switch requires new observations");
+  var cadence=new MeetingControls.MeetCadence();
+  cadence.Observed(MicState.Muted);
+  Check(cadence.ProbeMuted&&cadence.Delay(80)==80,"Probe muted button without a full repeated DOM scan");
+  cadence.Observed(MicState.Unknown);
+  Check(cadence.Delay(80)==0&&!cadence.ProbeMuted,"No sleep on a transition to unknown");
+  cadence.Observed(MicState.Unknown);
+  Check(cadence.Delay(80)==80,"Bound repeated unknown retries");
+  cadence.Observed(MicState.Open);
+  Check(cadence.Delay(80)==1&&!cadence.ProbeMuted,"Reconfirm a newly open microphone on the next clock tick");
+  var atEdge=new MicTimeline();
+  atEdge.Observe(MicState.Open,100*16,105*16);
+  atEdge.Observe(MicState.Open,(105+cadence.Delay(80))*16,119*16);
+  Check(atEdge.Ready(119*16)&&atEdge.Confirmed(105*16)&&!atEdge.Confirmed(105*16-1),
+   "Positive pair starts exactly at first confirmation even when the pipe answers within one millisecond");
+  cadence.Observed(MicState.Open);
+  Check(cadence.Delay(80)==80,"Resume normal polling after a positive pair");
+  foreach(int rate in new[]{8000,16000,22050,44100,48000,96000}){
+   var cut=new MicTimeline();
+   cut.Observe(MicState.Muted,10,20);cut.Observe(MicState.Unknown,50,60);cut.Observe(MicState.Open,100,150);
+   for(int dt=-2;dt<=1700;dt++){
+    int total=rate/10;
+    int keep=cut.EligibleFrames(150+dt,total,rate,out earliest);
+    if(earliest!=150||keep!=Math.Min(total,Math.Max(0,dt)*rate/16000))throw new Exception("Unsafe source frame rounding");
+   }
+   cut.Observe(MicState.Unknown,1900,1910);
+   if(cut.EligibleFrames(2000,rate,rate,out earliest)!=0)throw new Exception("unknown packet");
+  }
+  Check(true,"Cut a mixed input packet at six sample rates, rounding toward silence");
   var tmp=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mic-tests");
   Directory.CreateDirectory(tmp);
+  var edge=Directory.CreateDirectory(Path.Combine(tmp,"edge")).FullName;
+  var impulse=new byte[3200];
+  for(int j=0;j<1600;j++)impulse[2*j]=(byte)(j<717?91:37);
+  using(var c=new Capture(Path.Combine(edge,"mix.wav"))){
+   c.Add(null);c.Add(null);c.FollowMeeting("",0);
+   c.TestState(MicState.Muted,100,110);
+   c.TestState(MicState.Unknown,460,470);
+   c.TestState(MicState.Open,699,717);
+   c.TestPacket(impulse,1600);
+   c.TestState(MicState.Open,1700,1750);
+   c.TestState(MicState.Muted,1800,1810);
+   c.TestPacket(impulse,3200);
+   c.TestState(MicState.Open,3280,3300);
+   c.TestPacket(impulse,4800);
+   c.TestState(MicState.Unknown,4810,4820);
+   c.Flush(16000);
+  }
+  foreach(string stem in new[]{"mix.wav","micro.wav"}){
+   using(var wave=new WaveFileReader(Path.Combine(edge,stem))){
+    var pcm=new byte[32000];
+    if(wave.Read(pcm,0,pcm.Length)!=pcm.Length)throw new Exception("Incomplete edge output");
+    for(int j=0;j<16000;j++)if(BitConverter.ToInt16(pcm,2*j)!=(j>=717&&j<1600?37:0))
+     throw new Exception("Unexpected edge at "+j);
+   }
+  }
+  Check(true,"Only the confirmed tail of the first packet reaches both the microphone stem and mix");
   byte[] local=new byte[3200],remote=new byte[64000];
   for(int n=0;n<remote.Length;n+=2){remote[n]=45;if(n<local.Length)local[n]=72;}
   string mix=Path.Combine(tmp,"mix.wav");
@@ -348,6 +507,33 @@ static class PolicyTests {
   using(var frame=new SpokenForm{ClientSize=new Size(1032,622)}){
    frame.Controls.Add(new Preferences(new ComboBox(),delegate{}));
    Check(frame.Controls.Find("AdvancedButton",true).Single().Enabled,"Advanced settings entry");
+   var pipButton=frame.Controls.Find("MeetPipButton",true).Single();
+   Check(pipButton.Enabled&&pipButton.Right<frame.Controls.Find("AdvancedButton",true).Single().Left,
+    "Meet native PiP setup has its own entry without opening a browser");
+   using(var pipHelp=new MeetPipSettings()){
+    Check(pipHelp.Controls.Find("MeetPipPermission",true).Single().Enabled&&
+      Uri.UnescapeDataString(MeetPipSettings.MeetPermissions)=="chrome://settings/content/siteDetails?site=https://meet.google.com",
+      "Explicit Chrome permission shortcut targets only Meet");
+   }
+   string site=ChromeMeetSetup.Page;
+   Check(ChromeMeetSetup.Trusted(site)&&ChromeMeetSetup.Trusted(Uri.UnescapeDataString(site))&&
+     !ChromeMeetSetup.Trusted(site+".invalid")&&!ChromeMeetSetup.Trusted(site+"&other=1")&&
+     !ChromeMeetSetup.Trusted("https://meet.google.com")&&!ChromeMeetSetup.Trusted(null),"Only Chrome site settings on exact Meet origin");
+   Check(ChromeMeetSetup.Permission("Picture-in-picture automatique","permission")&&
+     ChromeMeetSetup.Permission("Automatic picture-in-picture","permission")&&
+     !ChromeMeetSetup.Permission("Picture-in-picture automatique","other")&&
+     !ChromeMeetSetup.Permission("Micro","permission")&&!ChromeMeetSetup.Permission("Camera","permission")&&
+     !ChromeMeetSetup.Permission("Picture-in-picture","permission"),"Only the automatic PiP control in supported languages");
+   Check(ChromeMeetSetup.Block("Bloquer")&&ChromeMeetSetup.Block("Block")&&!ChromeMeetSetup.Block("Autoriser")&&
+     !ChromeMeetSetup.Block("Block (default)")&&!ChromeMeetSetup.Block(null),"Select only an explicit block");
+   Check(ChromeMeetSetup.CanChange("Demander (par défaut)")&&ChromeMeetSetup.CanChange("Allow")&&
+     ChromeMeetSetup.CanChange("Ask (default)")&&ChromeMeetSetup.CanChange("Autoriser")&&
+     !ChromeMeetSetup.CanChange("Bloquer")&&!ChromeMeetSetup.CanChange("Block")&&
+     !ChromeMeetSetup.CanChange(null)&&!ChromeMeetSetup.CanChange("Managed"),"Leave blocked or unknown permissions untouched");
+   Check(ChromeMeetSetup.Suggestion(site+", 1 sur 2")&&ChromeMeetSetup.Suggestion(site+", 1 of 3")&&
+     !ChromeMeetSetup.Suggestion("Search "+site)&&!ChromeMeetSetup.Suggestion(site+".invalid, 1 sur 2")&&
+     !ChromeMeetSetup.Suggestion(site+", 2 sur 2")&&!ChromeMeetSetup.Suggestion(null),"Never select a search result or a different address");
+   Snapshot(new MeetPipSettings(),"meet-pip");
    using(var options=new AdvancedSettings(true))
     Check(options.Service==null&&options.Controls.Find("OpenDedicated",true).Single().Enabled,"Chrome stays optional until explicit launch");
    using(var options=new AdvancedSettings(false))

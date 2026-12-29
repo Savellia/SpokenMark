@@ -36,7 +36,15 @@ internal sealed class MicTimeline {
   return false;
  }
  internal bool Ready(long now){return At(now)==MicState.Open&&current!=null;}
- internal bool Accept(long now,long samples){return At(now)==MicState.Open&&now-samples>=from;}
+ // Only complete source frames after the first positive observation may
+ // enter the pending buffer. Filter still requires a second fresh read.
+ internal int EligibleFrames(long now,int frames,int rate,out long earliest){
+  earliest=from;
+  if(frames<=0||rate<=0||At(now)!=MicState.Open||now<=from)return 0;
+  long elapsed=now-from;
+  if(elapsed>=((long)frames*16000+rate-1)/rate)return frames;
+  return (int)(elapsed*rate/16000);
+ }
  internal void Filter(short[] audio,long first,int length){
   long stop=first+length, cursor=first;
   foreach(Span r in ranges){
@@ -65,11 +73,26 @@ internal sealed class MicWatcher : IDisposable {
   thread=new Thread(Run){Name="Meeting mic monitor",IsBackground=true};
   thread.Start();
  }
- string Exchange(Process child,string command){
+ // A slow first call to a newly created Chrome PiP must not destroy the
+ // reader that authenticated its source tab. Stop admitting audio at the
+ // original deadline, drain the late reply and ask for fresh evidence.
+ internal const int EvidenceMs=450;
+ internal static string FreshReply(string line,bool expired){
+  return expired&&line!=null?"?":line;
+ }
+ string Exchange(Process child,string command,bool rapid){
   child.StandardInput.WriteLine(command);
   var read=child.StandardOutput.ReadLineAsync();
-  for(int n=0;n<40&&!stop.WaitOne(0);n++){
-   if(read.Wait(50))return read.Result;
+  var elapsed=Stopwatch.StartNew();
+  bool expired=false;
+  while(elapsed.ElapsedMilliseconds<2000&&!stop.WaitOne(0)){
+   bool done=read.Wait(50);
+   if(rapid&&!expired&&elapsed.ElapsedMilliseconds>=EvidenceMs){
+    if(command!="?")return null;
+    expired=true;
+    long at=position();report(MicState.Unknown,at,at);
+   }
+   if(done)return FreshReply(read.Result,expired);
   }
   return null;
  }
@@ -77,7 +100,8 @@ internal sealed class MicWatcher : IDisposable {
   var web=CallBrowser.For(pid);
   if(web!=null){web.Watch(app,stop,position,report);return;}
   long bound=0;
-  int retry=180;
+  bool meet=app=="Meet";
+  int retry=meet?40:180;
   while(!stop.WaitOne(0)){
    try{
     using(var child=new Process()){
@@ -87,21 +111,26 @@ internal sealed class MicWatcher : IDisposable {
      };
      child.Start();
      try{
+      bool sampled=false;
       while(!stop.WaitOne(0)){
        long start=position();
-       var answer=Exchange(child,"?");
+       var answer=Exchange(child,"?",meet&&sampled);
        if(answer==null)break;
+       sampled=true;
        long window;
        var state=MicState.Unknown;
        if(answer.Length>2&&answer[1]==':'&&(answer[0]=='0'||answer[0]=='1')&&
           long.TryParse(answer.Substring(2),NumberStyles.Integer,CultureInfo.InvariantCulture,out window)&&window!=0&&
           (bound==0||bound==window)){
-        bound=window;retry=180;
+        bound=window;retry=meet?40:180;
         state=answer[0]=='1'?MicState.Open:MicState.Muted;
        }
-       report(state,start,position());
+       long finish=position();
+       // The expiry notification may already have advanced the timeline.
+       if(meet&&state==MicState.Unknown)start=finish;
+       report(state,start,finish);
        // Keep a bounded fallback poll when the UIA provider has no events.
-       var wake=Exchange(child,".");
+       var wake=Exchange(child,".",meet);
        if(wake==null)break;
        if(wake!="."){
         long changed=position();report(MicState.Unknown,changed,changed);
@@ -110,10 +139,10 @@ internal sealed class MicWatcher : IDisposable {
       }
      }finally{
       try{child.StandardInput.Close();}catch{}
-      try{if(!child.WaitForExit(200)&&!child.HasExited)child.Kill();}catch{}
+      try{if(!child.WaitForExit(meet?40:200)&&!child.HasExited)child.Kill();}catch{}
      }
     }
-   }catch{}
+  }catch{}
    if(stop.WaitOne(0))break;
    long now=position();report(MicState.Unknown,now,now);
    // A hung accessibility provider must not bridge the gap. Recover

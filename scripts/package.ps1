@@ -29,6 +29,12 @@ $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -
 if($LASTEXITCODE){throw 'Startup helper failed'}
 [xml]$manifest=Get-Content "$root\packaging\AppxManifest.xml" -Raw
 $identity=$manifest.Package.Identity
+if($identity.Version -notmatch '^\d+\.\d+\.\d+\.0$' -or
+   $identity.Version -cne ([version]$identity.Version).ToString(4) -or
+   $identity.Version -cne (Get-Item "$out\SpokenMark.exe").VersionInfo.FileVersion -or
+   $identity.Version -cne (Get-Item "$build\SpokenMark-Startup.exe").VersionInfo.FileVersion){
+ throw 'MSIX, startup helper and desktop version must match with revision zero.'
+}
 if($CertificateThumbprint){
  if($CertificateThumbprint -notmatch '^[0-9a-f]{40}$'){throw 'Invalid signing certificate reference'}
  $cert=Get-Item "Cert:\CurrentUser\My\$CertificateThumbprint"

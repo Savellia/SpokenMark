@@ -8,6 +8,8 @@
 
 Windows 11 · Unsigned preview · Online setup downloads 1.9 GB once · No account required for local use
 
+[Code signing policy](#code-signing-policy) · [Privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md) · [Uninstall](docs/updates.md#portable-installation)
+
 Turn on **Automatic recording** once, then join Microsoft Teams or Google Meet as usual. SpokenMark runs in the Windows system tray. It starts recording when it detects your call and stops when the call ends. **No extra clicks per meeting.**
 
 *“Did we agree on Thursday or Friday?”* Press **Ctrl+K**, choose **Meaning FR / EN**, search for *launch date* and replay the moment your team decided. SpokenMark transcribes and searches in English and French right on your PC, even when the conversation switches languages.
@@ -78,6 +80,16 @@ Deletion is unavailable during recording, processing or a paused job. Previously
 - New profiles use `%LOCALAPPDATA%\SpokenMark`. Upgrades reuse the existing EchoLocal profile when no new profile exists. This preserves recordings, exclusions and pairing. Existing relay addresses can retain their old name.
 - **Local MCP** uses `SpokenMark-MCP.exe --stdio`. The installer creates `spokenmark.mcp.json` in the profile. A connected client can forward retrieved text to its own provider. Review exclusions in **Search → MCP access**.
 - **Remote MCP is optional.** An authorized client can request text and metadata from the enabled meetings. Automatic sharing includes future completed transcripts, except exclusions. Closing the window keeps sharing active. Use **Stop sharing** to disable automatic reconnection and **Revoke access** to revoke pairings. [Self-hosting](docs/hosting.md) is available as an alternative to the managed relay.
+
+## Code signing policy
+
+The GitHub installer for 0.4.6 is **unsigned**. We are applying to the SignPath Foundation program. The following credit applies only to releases explicitly marked as signed through that program.
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+[Savellia](https://github.com/Savellia) maintains the project, reviews outside contributions and approves each signing request manually. Only project binaries built from the public repository by GitHub Actions qualify. Third-party binaries retain their upstream signatures, if any. Contributors with signing or repository write access must use multi-factor authentication. See the [privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md).
+
+Check the version's release notes before installing. For signed builds, verify a valid digital signature from **SignPath Foundation** under **Properties → Digital Signatures**. A SHA-256 checksum alone does not identify a publisher.
 
 ## Maintenance
 

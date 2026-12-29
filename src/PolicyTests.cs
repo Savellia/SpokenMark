@@ -114,6 +114,17 @@ static class PolicyTests {
    MeetingControls.Origin("Teams","https://teams.cloud.microsoft/")&&MeetingControls.Origin("Teams","https://teams.live.com/")&&
    !MeetingControls.Origin("Meet","https://meet.google.com.example.org/")&&!MeetingControls.Origin("Meet","http://meet.google.com/")&&
    !MeetingControls.Origin("Teams","https://meet.google.com/")&&!MeetingControls.Origin("Meet",null),"Verified meeting origins only");
+  string exampleCall="https://meet.google.com/"+new string('a',3)+"-"+new string('b',4)+"-"+new string('c',3);
+  string meetKey=MeetingControls.PageKey("Meet",exampleCall+"?source=fixture");
+  Check(MeetingControls.SameCall("Meet",meetKey,MeetingControls.PageKey("Meet",exampleCall+"#fixture")),"Same Meet call in a floating window");
+  Check(!MeetingControls.SameCall("Meet",meetKey,meetKey.Replace("bbbb","dddd"))&&
+        !MeetingControls.SameCall("Meet","meet.google.com","meet.google.com")&&
+        MeetingControls.PageKey("Meet","https://meet.google.com.invalid/abc-defg-hij")=="","Reject unrelated and unverified floating windows");
+  Check(MeetingControls.Pair(true,MicState.Open,MicState.Muted)==MicState.Unknown&&
+        MeetingControls.Pair(true,MicState.Muted,MicState.Open)==MicState.Unknown&&
+        MeetingControls.Pair(false,MicState.Unknown,MicState.Open)==MicState.Unknown,"Conflicts and missing links never open the microphone");
+  Check(MeetingControls.Pair(true,MicState.Open,MicState.Open)==MicState.Open&&
+        MeetingControls.Pair(true,MicState.Unknown,MicState.Muted)==MicState.Muted,"Paired controls with matching or minimized parent");
   var binding=new MeetingControls.Binding();
   var h=new IntPtr(123);
   Check(binding.Resolve(1,h,MicState.Open)==MicState.Open&&binding.Resolve(2,h,MicState.Open)==MicState.Unknown&&

@@ -137,6 +137,16 @@ class Detect { public static int Check(){   for(int i=0;i<30;i++){
     if(n!=owner||AppAudio.Root(id)!=pid)return false;
     root=pid;processName=owner;appName=hold;return true;
    }
+   if(n=="chrome"){
+    int browserRoot=AppAudio.Root(id);
+    var web=CallBrowser.For(browserRoot);
+    if(web!=null){
+     // Never fall back to a title in the dedicated process.
+     var confirmed=web.Active();
+     if(confirmed=="")return false;
+     root=browserRoot;processName=n;appName=confirmed;return true;
+    }
+   }
    string found="";
    if(n=="ms-teams"||n=="teams")found="Teams";
    else foreach(string a in services){
@@ -430,12 +440,15 @@ class Dashboard:SpokenForm {
  }
  NotifyIcon tray;
  bool exiting,hiddenStart;
- Icon liveIcon;
+ Icon liveIcon,pausedIcon;
  string previousWarning="";
  [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
- static Icon RecordingIcon(){
+ static Icon RecordingIcon(bool paused){
   using(var b=new Bitmap(32,32))using(var g=Graphics.FromImage(b)){
-   Ui.DrawMark(g,new Rectangle(0,0,32,32),Color.Firebrick);
+   if(paused){
+    g.FillEllipse(Brushes.Orange,1,1,30,30);
+    g.FillRectangle(Brushes.Black,10,9,4,14);g.FillRectangle(Brushes.Black,18,9,4,14);
+   }else Ui.DrawMark(g,new Rectangle(0,0,32,32),Color.Firebrick);
    IntPtr h=b.GetHicon();try{return (Icon)Icon.FromHandle(h).Clone();}finally{DestroyIcon(h);}
   }
  }
@@ -452,14 +465,19 @@ class Dashboard:SpokenForm {
  }
  void RefreshTray(){
   UpdateLive();bool live=rec!=null;
-  tray.Icon=live?liveIcon:Icon;
+  tray.Icon=live?(warnedUnknown?pausedIcon:liveIcon):Icon;
   tray.Text=live?"SpokenMark • REC • "+MicDescription():"SpokenMark • "+(auto.Checked?Lang.T("Détection automatique","Automatic detection"):Lang.T("Mode manuel","Manual mode"));
  }
  Pages tabs;
  string sessionPath;
  FileStream guard;
  bool desktopTeams,alertRemote,alertLocal;
- int unsureTicks;
+ int unsureTicks,stableTicks;
+ void SetLoss(bool lost){
+  if(warnedUnknown==lost)return;
+  warnedUnknown=lost;RefreshTray();
+  if(lost)tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),Lang.T("Affiche la réunion pour rétablir le suivi du micro. La piste des participants continue.","Show the meeting to restore mic tracking. Incoming audio continues."),ToolTipIcon.Warning);
+ }
  bool warnedUnknown;
  int lastRebind=-20;
  string originalRemote="";
@@ -486,12 +504,14 @@ class Dashboard:SpokenForm {
    if(rec.level>=12)alertRemote=false;
    if(mic.Checked&&rec.MicStatus==""&&rec.quietMic>=60&&!alertLocal){alertLocal=true;tray.ShowBalloonTip(5000,Lang.T("Micro sans signal depuis une minute","No microphone signal for one minute"),Lang.T("Si tu parles, vérifie le périphérique et le mode muet.","If you are speaking, check your device and mute settings."),ToolTipIcon.Warning);}
    if(rec.micLevel>=12)alertLocal=false;
-   if(source!=""&&mic.Checked&&rec.Unconfirmed){
-    if(++unsureTicks>=5&&!warnedUnknown){
-     warnedUnknown=true;
-     tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),Lang.T("État du micro inconnu. Affiche la fenêtre ou l’onglet de la réunion. La piste des participants continue.","Unknown mic state. Show the meeting window or tab. The participants track is still recording."),ToolTipIcon.Warning);
-    }
-   }else unsureTicks=0;
+   bool needsSync=source!=""&&mic.Checked&&syncMic.Checked;
+   if(needsSync&&rec.Unconfirmed){
+    stableTicks=0;
+    if(++unsureTicks>=2)SetLoss(true);
+   }else{
+    unsureTicks=0;
+    if(!needsSync||++stableTicks>=2)SetLoss(false);
+   }
  }
  void OpenReader(){OpenPanel();tabs.SelectedIndex=1;}
  void OpenSearch(){OpenPanel();tabs.SelectedIndex=2;}
@@ -506,6 +526,12 @@ class Dashboard:SpokenForm {
  void UpdateLive(){
   if(head==null)return;
   bool active=rec!=null;
+  if(active&&warnedUnknown){
+   head.live.BackColor=Color.FromArgb(255,235,195);
+   head.live.ForeColor=Color.FromArgb(122,63,0);
+   head.live.Text=Lang.T("⚠  Suivi micro","⚠  Mic tracking");
+   return;
+  }
   head.live.BackColor=active?Color.FromArgb(255,230,232):Ui.Paper;
   head.live.ForeColor=active?Ui.Red:Ui.Muted;
   head.live.Text=active?(tabs.SelectedIndex==0?Lang.T("●    En cours","●    Recording"):"●    "+rec.Time.ToString(@"hh\:mm\:ss")):auto.Checked?Lang.T("●    En veille","●    Standby"):Lang.T("Mode manuel","Manual mode");
@@ -579,9 +605,22 @@ class Dashboard:SpokenForm {
   folder=Ui.Action(p,Lang.T("Mes fichiers","My files"),w-174,h-49,146,36,()=>Ui.Folder(dir),false,Ui.RB);
   tabs.Changed=ViewChanged;VisibleChanged+=delegate{ViewChanged();};
  }
+ void OpenDedicated(string service,bool standalone){
+  if(rec!=null)return;
+  string question=Lang.T("Ce profil Chrome séparé est réservé aux réunions. La liaison de diagnostic locale donne accès au profil entier. SpokenMark vérifie les onglets et lit les commandes d’appel de "+service+". Aucun port réseau de diagnostic. Ferme cette fenêtre avant de quitter SpokenMark.",
+    "Use this separate Chrome profile only for meetings. The local diagnostic connection can access this entire profile. SpokenMark checks tabs and reads "+service+" call controls. No debugging network port is opened. Close this browser before quitting SpokenMark.");
+  if(MessageBox.Show(this,question,service+" · SpokenMark",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+  try{CallBrowser.Open(service,standalone);}catch{Ui.Alert(this,Lang.T("Vérifie Chrome et ferme le profil de réunion déjà ouvert.","Check Chrome and close any existing meeting profile."),"SpokenMark");}
+ }
  void SetupTray(){
-  liveIcon=RecordingIcon();
+  liveIcon=RecordingIcon(false);pausedIcon=RecordingIcon(true);
   tray=new NotifyIcon();var menu=new ContextMenuStrip();
+  var dedicated=new ToolStripMenuItem(Lang.T("Réunion dans Chrome dédié","Dedicated Chrome meeting"));
+  dedicated.DropDownItems.Add("Google Meet",null,delegate{OpenDedicated("Meet",false);});
+  dedicated.DropDownItems.Add("Google Meet · "+Lang.T("fenêtre","window"),null,delegate{OpenDedicated("Meet",true);});
+  dedicated.DropDownItems.Add("Teams web",null,delegate{OpenDedicated("Teams",false);});
+  menu.Items.Add(dedicated);
+  menu.Opening+=delegate{dedicated.Enabled=rec==null;};
   menu.Items.Add(Lang.T("Ouvrir SpokenMark","Open SpokenMark"),null,delegate{OpenPanel();});
   menu.Items.Add(Lang.T("Transcriptions","Transcripts"),null,delegate{OpenReader();});
   menu.Items.Add(Lang.T("Recherche","Search"),null,delegate{OpenSearch();});
@@ -601,7 +640,7 @@ class Dashboard:SpokenForm {
   FormClosing+=delegate(object o,FormClosingEventArgs e){
    if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}
    exiting=true;if(!output.IsDisposed&&output.Parent==null)output.Dispose();animate.Dispose();timer.Dispose();if(rec!=null)End();foreach(var d in devices)d.Dispose();
-   tray.Visible=false;tray.Dispose();menu.Dispose();liveIcon.Dispose();
+   tray.Visible=false;tray.Dispose();menu.Dispose();liveIcon.Dispose();pausedIcon.Dispose();
   };
  }
  public Dashboard(bool background=false){
@@ -618,7 +657,7 @@ class Dashboard:SpokenForm {
    if(target==""&&!blocked&&syncMic.Checked&&mic.Checked)try{target=Detect.Scan();}catch{}
    Begin(target);
   }};
-  mic.CheckedChanged+=delegate{SaveChoice();if(rec!=null)rec.muted=!mic.Checked;else detail.Text=IdleHint();RefreshTray();};
+  mic.CheckedChanged+=delegate{SaveChoice();if(rec!=null){rec.muted=!mic.Checked;if(!mic.Checked)SetLoss(false);}else detail.Text=IdleHint();RefreshTray();};
   auto.CheckedChanged+=delegate{SaveChoice();message="";RefreshTray();detail.Text=IdleHint();};
   timer.Interval=1000;timer.Tick+=delegate{Poll();};timer.Start();
   detail.Text=IdleHint();SetupTray();
@@ -648,7 +687,7 @@ class Dashboard:SpokenForm {
    Directory.CreateDirectory(session);sessionPath=session;
    policy.InitializeSession(session);
    guard=new FileStream(Path.Combine(session,"capture.lock"),FileMode.CreateNew,FileAccess.Write,FileShare.Read);
-   alertRemote=alertLocal=warnedUnknown=false;unsureTicks=0;lastRebind=-20;
+   alertRemote=alertLocal=warnedUnknown=false;unsureTicks=stableTicks=0;lastRebind=-20;
    desktopTeams=app=="Teams"&&(Detect.owner=="ms-teams"||Detect.owner=="teams"||Detect.owner=="msedgewebview2");
    rec=new Capture(Path.Combine(session,"mix.wav"));
    string remote=app+"  •  "+Detect.owner+".exe  •  PID "+Detect.pid; if(app!="")rec.ApplicationAudio(Detect.pid);
@@ -679,6 +718,7 @@ class Dashboard:SpokenForm {
   state.Text=(source==""?Lang.T("Capture manuelle","Manual recording"):source)+"   ·   "+rec.Time.ToString(@"hh\:mm\:ss");UpdateLive();
  }
  void End(){
+  warnedUnknown=false;detail.BackColor=Color.Transparent;detail.ForeColor=Ui.Muted;
   scope.ResetScope();stats.Text=Lang.T("10 dernières secondes    ·    Mono 16 kHz","Last 10 seconds    ·    Mono 16 kHz");var r=rec;rec=null;Detect.hold="";last="";
     try{
    try{if(r!=null)r.Dispose();}finally{if(guard!=null){guard.Dispose();guard=null;}}
@@ -700,6 +740,9 @@ class Dashboard:SpokenForm {
     string current=MicDescription();
     if(current!=lastMicStatus){lastMicStatus=current;RefreshTray();}
     ShowTime();if(previousWarning!=rec.warning){previousWarning=rec.warning;RefreshTray();tray.ShowBalloonTip(5000,"SpokenMark",previousWarning,ToolTipIcon.Warning);}detail.Text=(source==""?Lang.T("Sortie complète • arrêt manuel","All output • stop manually"):source+" • "+(rec.fallback?Lang.T("sortie complète","all output"):Detect.owner)+Lang.T(" • arrêt automatique"," • automatic stop"))+"\n"+(rec.warning!=""?rec.warning:current+" • "+(rec.level>30?Lang.T("Son reçu","Receiving audio"):Lang.T("Silence sur la piste distante","Remote track silent")));
+    detail.BackColor=warnedUnknown?Color.FromArgb(255,239,210):Color.Transparent;
+    detail.ForeColor=warnedUnknown?Color.FromArgb(122,63,0):Ui.Muted;
+    if(warnedUnknown&&rec.warning=="")detail.Text=Lang.T("Suivi du micro interrompu. Affiche la fenêtre ou l’onglet de la réunion.","Mic tracking interrupted. Show the meeting window or tab.")+Environment.NewLine+current;
     if(rec.Time.TotalHours>=12){Fail(Lang.T("Limite de 12 h atteinte.","12-hour limit reached."));return;}
    }
    if(++cycles%10==0)RefreshCount();

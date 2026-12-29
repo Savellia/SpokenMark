@@ -65,8 +65,19 @@ internal sealed class MicWatcher : IDisposable {
   thread=new Thread(Run){Name="Meeting mic monitor",IsBackground=true};
   thread.Start();
  }
+ string Exchange(Process child,string command){
+  child.StandardInput.WriteLine(command);
+  var read=child.StandardOutput.ReadLineAsync();
+  for(int n=0;n<40&&!stop.WaitOne(0);n++){
+   if(read.Wait(50))return read.Result;
+  }
+  return null;
+ }
  void Run(){
+  var web=CallBrowser.For(pid);
+  if(web!=null){web.Watch(app,stop,position,report);return;}
   long bound=0;
+  int retry=180;
   while(!stop.WaitOne(0)){
    try{
     using(var child=new Process()){
@@ -78,22 +89,24 @@ internal sealed class MicWatcher : IDisposable {
      try{
       while(!stop.WaitOne(0)){
        long start=position();
-       child.StandardInput.WriteLine("?");
-       var read=child.StandardOutput.ReadLineAsync();
-       for(int n=0;n<40&&!read.IsCompleted&&!stop.WaitOne(50);n++){}
-       if(!read.IsCompleted||stop.WaitOne(0))break;
-       var answer=read.Result;
+       var answer=Exchange(child,"?");
        if(answer==null)break;
        long window;
        var state=MicState.Unknown;
        if(answer.Length>2&&answer[1]==':'&&(answer[0]=='0'||answer[0]=='1')&&
           long.TryParse(answer.Substring(2),NumberStyles.Integer,CultureInfo.InvariantCulture,out window)&&window!=0&&
           (bound==0||bound==window)){
-        bound=window;
+        bound=window;retry=180;
         state=answer[0]=='1'?MicState.Open:MicState.Muted;
        }
        report(state,start,position());
-       if(stop.WaitOne(125))break;
+       // Keep a bounded fallback poll when the UIA provider has no events.
+       var wake=Exchange(child,".");
+       if(wake==null)break;
+       if(wake!="."){
+        long changed=position();report(MicState.Unknown,changed,changed);
+        if(wake!="!")break;
+       }
       }
      }finally{
       try{child.StandardInput.Close();}catch{}
@@ -103,7 +116,10 @@ internal sealed class MicWatcher : IDisposable {
    }catch{}
    if(stop.WaitOne(0))break;
    long now=position();report(MicState.Unknown,now,now);
-   if(stop.WaitOne(1500))break;
+   // A hung accessibility provider must not bridge the gap. Recover
+   // promptly once, then back off when a provider remains unavailable.
+   if(stop.WaitOne(retry))break;
+   retry=Math.Min(3000,retry*2);
   }
  }
  public void Dispose(){stop.Set();if(thread.Join(650))stop.Dispose();}

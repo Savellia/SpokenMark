@@ -55,18 +55,18 @@ internal static class MeetingControls {
   bool exit,ambiguous;
   MicState mic;
   internal Buttons(string app){service=app;}
-  internal void Add(string name,string id,bool enabled){
+  internal int Add(string name,string id,bool enabled){
    string key=Clean(id),action=shortcut.Replace(Clean(name),"").Trim();
    if(enabled&&(key=="hangup-button"||key=="call-hangup"||key=="leave-call-button"||
     action=="leave call"||action=="leave meeting"||action=="hang up"||action=="quitter l'appel"||
     action=="raccrocher"||action=="quitter la réunion"||action=="quitter la visioconférence"||
     (service=="Teams"&&(action=="leave"||action=="quitter")))){
-    exit=true;return;
+    exit=true;return 2;
    }
    var state=ReadAction(service,name,id);
-   if(state==MicState.Unknown&&!MicId(key))return;
+   if(state==MicState.Unknown&&!MicId(key))return 0;
    if(!enabled||state==MicState.Unknown||mic!=MicState.Unknown)ambiguous=true;
-   mic=state;
+   mic=state;return 1;
   }
   internal bool InCall{get{return exit;}}
   internal MicState Result{get{return exit&&!ambiguous?mic:MicState.Unknown;}}
@@ -74,41 +74,28 @@ internal static class MeetingControls {
  static readonly Condition buttons=new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button);
  static readonly Condition documents=new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Document);
  static readonly Condition tabs=new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.TabItem);
- static AutomationElement WebPage(AutomationElement root,string service){
-  AutomationElement page=null;
-  foreach(AutomationElement d in root.FindAll(TreeScope.Descendants,documents)){
-   string url=d.GetCurrentPropertyValue(ValuePattern.ValueProperty,true) as string;
-   if(!Origin(service,url))return null;
-   if(page!=null)return null;
-   page=d;
-  }
-  if(page==null)return null;
-  int meetings=0;
-  foreach(AutomationElement tab in root.FindAll(TreeScope.Descendants,tabs)){
-   string label=tab.Current.Name;
-   if(!String.IsNullOrEmpty(label)&&Detect.Match("chrome",label)!=""&&++meetings>1)return null;
-  }
-  return page;
- }
- internal static Buttons Inspect(AutomationElement page,string service){
-  var result=new Buttons(service);
-  var req=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.None};
-  req.Add(AutomationElement.NameProperty);req.Add(AutomationElement.AutomationIdProperty);
-  req.Add(AutomationElement.IsEnabledProperty);req.Add(AutomationElement.IsOffscreenProperty);
-  using(req.Activate()){
-   foreach(AutomationElement e in page.FindAll(TreeScope.Descendants,buttons)){
-    var b=e.Cached;
-    if(!b.IsOffscreen)result.Add(b.Name,b.AutomationId,b.IsEnabled);
-   }
-  }
-  return result;
- }
  delegate bool Callback(IntPtr window,IntPtr data);
  [DllImport("user32.dll")]static extern bool EnumWindows(Callback callback,IntPtr data);
  [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")]static extern bool IsIconic(IntPtr hwnd);
  [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
+ [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr hwnd,uint kind);
+ [DllImport("user32.dll",EntryPoint="GetWindowLongW")]static extern int GetWindowLong(IntPtr hwnd,int index);
+ [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr hwnd,out Rect rectangle);
+ [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr hwnd);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int max);
+ struct Rect {internal int left,top,right,bottom;}
  static string Title(IntPtr h){var s=new StringBuilder(512);GetWindowText(h,s,512);return s.ToString();}
+ static bool Owned(int pid,IntPtr h){
+  int actual;return h!=IntPtr.Zero&&GetWindowThreadProcessId(h,out actual)!=0&&actual==pid;
+ }
+ static bool Compact(IntPtr h){
+  Rect r;
+  if(IsIconic(h)||(GetWindowLong(h,-20)&8)==0||!GetWindowRect(h,out r))return false;
+  double scale=Math.Max(96u,GetDpiForWindow(h))/96.0;
+  return r.right-r.left<=900*scale&&r.bottom-r.top<=850*scale;
+ }
  internal sealed class Binding {
   IntPtr bound;
   internal long Window{get{return bound.ToInt64();}}
@@ -118,42 +105,253 @@ internal static class MeetingControls {
    return result;
   }
  }
- static MicState Scan(int pid,string service,Binding binding){
-  string process=Detect.Name(pid);
-  bool native=service=="Teams"&&(process=="ms-teams"||process=="teams");
-  if(!native&&Detect.Match(process,service=="Meet"?"Google Meet":"Microsoft Teams")!=service)return MicState.Unknown;
-  var candidates=new List<IntPtr>();
-  if(!EnumWindows(delegate(IntPtr h,IntPtr unused){
-   int id;GetWindowThreadProcessId(h,out id);
-   if(id==pid&&IsWindowVisible(h))candidates.Add(h);
-   return true;
-  },IntPtr.Zero))return MicState.Unknown;
-  int count=0;IntPtr window=IntPtr.Zero;
-  MicState result=MicState.Unknown;
-  foreach(IntPtr h in candidates){
-   if(!native&&Detect.Match(process,Title(h))!=service)continue;
-   var root=AutomationElement.FromHandle(h);
-   if(root==null||root.Current.ProcessId!=pid)return MicState.Unknown;
-   var page=native?root:WebPage(root,service);
-   if(page==null)return MicState.Unknown;
-   var bar=Inspect(page,service);
-   if(!bar.InCall&&native)continue;
-   if(!native&&(!Origin(service,page.GetCurrentPropertyValue(ValuePattern.ValueProperty,true) as string)||Detect.Match(process,Title(h))!=service))return MicState.Unknown;
-   int check;GetWindowThreadProcessId(h,out check);
-   if(check!=pid||!IsWindowVisible(h))return MicState.Unknown;
-   count++;result=bar.Result;window=h;
+ // The key stays in the helper. Only the original window handle crosses the pipe.
+ internal static string PageKey(string service,string url){
+  if(!Origin(service,url))return "";
+  var u=new Uri(url);
+  return u.IdnHost.ToLowerInvariant()+u.AbsolutePath.TrimEnd('/');
+ }
+ internal static bool SameCall(string service,string key,string other){
+  if(string.IsNullOrEmpty(key)||key!=other)return false;
+  if(service=="Meet")return Regex.IsMatch(key,@"^meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}$");
+  return key.IndexOf("/meet/",StringComparison.OrdinalIgnoreCase)>0||key.IndexOf("/meetup-join/",StringComparison.OrdinalIgnoreCase)>0;
+ }
+ internal static MicState Pair(bool linked,MicState main,MicState small){
+  if(!linked||small==MicState.Unknown||(main!=MicState.Unknown&&main!=small))return MicState.Unknown;
+  return small;
+ }
+ static CacheRequest Properties(){
+  var r=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.Full};
+  r.Add(AutomationElement.NativeWindowHandleProperty);
+  r.Add(AutomationElement.NameProperty);r.Add(AutomationElement.AutomationIdProperty);
+  r.Add(AutomationElement.IsEnabledProperty);r.Add(AutomationElement.IsOffscreenProperty);
+  return r;
+ }
+ static string Address(AutomationElement page){
+  return page.GetCurrentPropertyValue(ValuePattern.ValueProperty,true) as string;
+ }
+ static bool SeveralTabs(AutomationElement root){
+  int count=0;
+  var request=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.None};
+  request.Add(AutomationElement.NameProperty);
+  using(request.Activate()){
+   foreach(AutomationElement tab in root.FindAll(TreeScope.Descendants,tabs)){
+    string name=tab.Cached.Name;
+    if(!String.IsNullOrEmpty(name)&&Detect.Match("chrome",name)!=""&&++count>1)return true;
+   }
   }
-  return binding.Resolve(count,window,result);
+  return false;
+ }
+ // Cache references, never the truth value. Even a fast read must refresh the
+ // action, availability, hang-up control and (for a browser) the document origin.
+ sealed class View {
+  internal IntPtr h;
+  internal bool small,iconic;
+  internal string key="";
+  internal AutomationElement page,microphone,leave;
+  internal MicState result;
+  internal bool call;
+  internal bool Usable{get{return result!=MicState.Unknown&&microphone!=null&&leave!=null;}}
+  internal void Read(string service,CacheRequest request,bool refresh){
+   var bar=new Buttons(service);
+   if(refresh){
+    var mic=microphone.GetUpdatedCache(request).Cached;
+    var exit=leave.GetUpdatedCache(request).Cached;
+    if(!mic.IsOffscreen)bar.Add(mic.Name,mic.AutomationId,mic.IsEnabled);
+    if(!exit.IsOffscreen)bar.Add(exit.Name,exit.AutomationId,exit.IsEnabled);
+   }else using(request.Activate()){
+    foreach(AutomationElement element in page.FindAll(TreeScope.Descendants,buttons)){
+     var b=element.Cached;
+     // Owned tool windows can also occur in their owner's UIA subtree.
+     if(b.IsOffscreen||(b.NativeWindowHandle!=0&&GetAncestor(new IntPtr(b.NativeWindowHandle),2)!=h))continue;
+     int kind=bar.Add(b.Name,b.AutomationId,b.IsEnabled);
+     if(kind==1)microphone=element;
+     if(kind==2)leave=element;
+    }
+   }
+   call=bar.InCall;result=bar.Result;
+  }
+ }
+ // A notification only invalidates a decision. It never authorizes audio.
+ sealed class Signals:IDisposable {
+  readonly System.Threading.AutoResetEvent wake=new System.Threading.AutoResetEvent(false);
+  readonly List<AutomationElement> watched=new List<AutomationElement>();
+  readonly AutomationPropertyChangedEventHandler changed;
+  readonly List<AutomationElement> parents=new List<AutomationElement>();
+  readonly StructureChangedEventHandler structure;
+  int rebuilt;
+  internal bool Rebuild{get{return System.Threading.Interlocked.Exchange(ref rebuilt,0)!=0;}}
+  void Structure(object sender,StructureChangedEventArgs e){
+   System.Threading.Interlocked.Exchange(ref rebuilt,1);Invalidate();
+  }
+  void Toolbar(AutomationElement button){
+   try{
+    var parent=TreeWalker.ControlViewWalker.GetParent(button);
+    if(parent==null)return;
+    foreach(var item in parents)if(Automation.Compare(parent,item))return;
+    Automation.AddStructureChangedEventHandler(parent,TreeScope.Element|TreeScope.Children,structure);parents.Add(parent);
+   }catch{}
+  }
+  int revision;
+  internal Signals(){changed=Changed;structure=Structure;}
+  internal int Revision{get{return System.Threading.Volatile.Read(ref revision);}}
+  void Changed(object sender,AutomationPropertyChangedEventArgs e){Invalidate();}
+  void Invalidate(){
+   System.Threading.Interlocked.Increment(ref revision);
+   try{wake.Set();}catch(ObjectDisposedException){}
+  }
+  internal bool Wait(){return wake.WaitOne(120);}
+  void Add(AutomationElement e,params AutomationProperty[] properties){
+   if(e==null)return;
+   try{Automation.AddAutomationPropertyChangedEventHandler(e,TreeScope.Element,changed,properties);watched.Add(e);}catch{}
+  }
+  internal void Watch(View a,View b,bool web){
+   Clear();
+   foreach(View v in new[]{a,b})if(v!=null&&v.Usable){
+    Add(v.microphone,AutomationElement.NameProperty,AutomationElement.IsEnabledProperty,AutomationElement.IsOffscreenProperty,TogglePattern.ToggleStateProperty);
+    Add(v.leave,AutomationElement.NameProperty,AutomationElement.IsEnabledProperty,AutomationElement.IsOffscreenProperty);
+    if(web)Add(v.page,ValuePattern.ValueProperty);
+    Toolbar(v.microphone);Toolbar(v.leave);
+   }
+  }
+  internal void Clear(){
+   foreach(var e in watched)try{Automation.RemoveAutomationPropertyChangedEventHandler(e,changed);}catch{}
+   watched.Clear();
+   foreach(var parent in parents)try{Automation.RemoveStructureChangedEventHandler(parent,structure);}catch{}
+   parents.Clear();
+  }
+  public void Dispose(){Clear();wake.Dispose();}
+ }
+ sealed class Reader:IDisposable {
+  readonly int pid;
+  readonly bool native;
+  readonly string service,process;
+  readonly CacheRequest request=Properties();
+  readonly Signals signals=new Signals();
+  readonly Binding binding=new Binding();
+  readonly System.Diagnostics.Stopwatch age=new System.Diagnostics.Stopwatch();
+  string key="";
+  View main,mini;
+  List<IntPtr> known;
+  internal Reader(int id,string app){
+   pid=id;service=app;process=Detect.Name(pid);
+   native=service=="Teams"&&(process=="ms-teams"||process=="teams");
+  }
+  internal long Window{get{return binding.Window;}}
+  IntPtr Primary{get{return new IntPtr(Window);}}
+  internal bool Wait(){return signals.Wait();}
+  bool Eligible(IntPtr h){return native||Detect.Match(process,Title(h))==service;}
+  List<IntPtr> Windows(){
+   var list=new List<IntPtr>();
+   if(!EnumWindows(delegate(IntPtr h,IntPtr unused){
+    if(Owned(pid,h)&&IsWindowVisible(h)&&(Eligible(h)||(Window!=0&&Compact(h))))list.Add(h);
+    return true;
+   },IntPtr.Zero))throw new InvalidOperationException();
+   return list;
+  }
+  bool Valid(View v){
+   if(!Owned(pid,v.h)||!IsWindowVisible(v.h)||v.iconic!=IsIconic(v.h)||v.small!=Compact(v.h))return false;
+   if(native)return true;
+   return (v.small||Eligible(v.h))&&v.key.Length>0&&PageKey(service,Address(v.page))==v.key;
+  }
+  View Discover(IntPtr h){
+   var v=new View{h=h,small=Compact(h),iconic=IsIconic(h)};
+   var root=AutomationElement.FromHandle(h);
+   if(root==null||root.Current.ProcessId!=pid)throw new InvalidOperationException();
+   v.page=root;
+   if(!native){
+    var docs=root.FindAll(TreeScope.Descendants,documents);
+    if(docs.Count!=1)return null;
+    v.page=docs[0];v.key=PageKey(service,Address(v.page));
+    if(v.key==""||SeveralTabs(root))return null;
+   }
+   v.Read(service,request,false);
+   if(!Valid(v))throw new InvalidOperationException();
+   return v;
+  }
+  static bool Identical(View a,View b){
+   if(a==null||b==null)return a==b;
+   if(a.h!=b.h||!a.Usable||!b.Usable)return false;
+   try{return Automation.Compare(a.microphone,b.microphone)&&Automation.Compare(a.leave,b.leave)&&Automation.Compare(a.page,b.page);}catch{return false;}
+  }
+  void Forget(){known=null;main=null;mini=null;signals.Clear();}
+  internal MicState Read(){
+   int before=signals.Revision;
+   MicState value=MicState.Unknown;
+   try{
+    if(!native&&Detect.Match(process,service=="Meet"?"Google Meet":"Microsoft Teams")!=service)return value;
+    if(Window!=0&&!Owned(pid,Primary)){Forget();return value;}
+    var list=Windows();
+    bool fast=!signals.Rebuild&&known!=null&&list.Count==known.Count&&age.ElapsedMilliseconds<2500;
+    if(fast)foreach(var h in list)if(!known.Contains(h)){fast=false;break;}
+    if(fast)foreach(var v in new[]{main,mini})if(v!=null&&(!v.Usable||v.iconic!=IsIconic(v.h)||v.small!=Compact(v.h))){fast=false;break;}
+    if(fast){
+     foreach(var v in new[]{main,mini})if(v!=null){
+      v.Read(service,request,true);
+      if(!Valid(v)||!v.Usable){Forget();return MicState.Unknown;}
+     }
+    }else{
+     View a=null,b=null;
+     foreach(var h in list){
+      var v=Discover(h);
+      if(v==null){
+       if(Eligible(h)){Forget();return MicState.Unknown;}
+       continue;
+      }
+      if(!v.call){
+       if(h==Primary&&!v.iconic&&native){Forget();return MicState.Unknown;}
+       if(!native&&Eligible(h)&&!v.small){Forget();return MicState.Unknown;}
+       continue;
+      }
+      if(v.small&&h!=Primary){
+       if(b!=null){Forget();return MicState.Unknown;}
+       b=v;
+      }else{
+       if(a!=null||(Window!=0&&h!=Primary)){Forget();return MicState.Unknown;}
+       a=v;
+      }
+     }
+     if(a!=null&&Window!=0&&!native&&a.key!=key){Forget();return MicState.Unknown;}
+     // Never acquire a new call from a floating toolbar alone.
+     if(Window==0){
+      if(a==null||!a.Usable||a.iconic||b!=null){Forget();return MicState.Unknown;}
+      key=a.key;
+     }
+     if(a==null&&b==null){Forget();return MicState.Unknown;}
+     if(!Identical(main,a)||!Identical(mini,b))signals.Watch(a,b,!native);
+     main=a;mini=b;known=list;age.Restart();
+    }
+    value=main==null?MicState.Unknown:main.result;
+    if(mini!=null){
+     if(main!=null&&!main.Usable)return MicState.Unknown;
+     if(native&&main==null&&IsWindowVisible(Primary)&&!IsIconic(Primary))return MicState.Unknown;
+     // A floating window is never a new primary. Require a native owner or
+     // two agreeing controls in the same Teams process. Browser PiP needs
+     // the exact call identity from a trusted document on both surfaces.
+     bool linked=Window!=0&&(native?
+       GetWindow(mini.h,4)==Primary||(main!=null&&main.Usable&&main.iconic):
+       SameCall(service,key,mini.key));
+     value=Pair(linked,value,mini.result);
+    }
+    if(signals.Revision!=before)return MicState.Unknown;
+    if(value==MicState.Unknown)known=null;
+    return binding.Resolve(1,main!=null?main.h:Primary,value);
+   }catch{Forget();return MicState.Unknown;}
+  }
+  public void Dispose(){signals.Dispose();}
  }
  internal static int Serve(string service,string value){
   int pid;
   if((service!="Meet"&&service!="Teams")||!int.TryParse(value,out pid)||pid<=0)return 1;
-  var binding=new Binding();
   using(var owner=System.Diagnostics.Process.GetProcessById(pid))
-  while(Console.ReadLine()=="?"&&!owner.HasExited){
-   var state=MicState.Unknown;
-   try{state=Scan(pid,service,binding);}catch{}
-   Console.WriteLine(state==MicState.Unknown?"?":(state==MicState.Open?"1:":"0:")+binding.Window.ToString(CultureInfo.InvariantCulture));
+  using(var reader=new Reader(pid,service)){
+   string cmd;
+   while((cmd=Console.ReadLine())!=null&&!owner.HasExited){
+    if(cmd=="."){Console.WriteLine(reader.Wait()?"!":".");continue;}
+    if(cmd!="?")break;
+    var state=reader.Read();
+    Console.WriteLine(state==MicState.Unknown?"?":(state==MicState.Open?"1:":"0:")+reader.Window.ToString(CultureInfo.InvariantCulture));
+   }
   }
   return 0;
  }

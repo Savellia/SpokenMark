@@ -154,7 +154,9 @@ internal sealed class Package {
      if(Directory.Exists(dir))Plain(dir);
      dirs.Add(dir);
     }
-    File.Delete(file);
+    // Early cancellation can precede creation of the entire Whisper subtree.
+    // File.Delete would then throw DirectoryNotFoundException and stop cleanup.
+    if(File.Exists(file))File.Delete(file);
    }
    File.Delete(Path.Combine(stage,"download.tmp"));
    foreach(var dir in dirs.Reverse())if(Directory.Exists(dir))Directory.Delete(dir);

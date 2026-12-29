@@ -5,7 +5,7 @@ $base=New-Item -ItemType Directory -Path "work/audit/$case"
 foreach($i in 1..2){$p=New-Item -Type Directory -Path "$base/audio/Teams_2026-12-19_10-21-2$i" -Force;Set-Content "$p/transcript.txt" -Value ("00:00:15   Participants   Test de mémoire de transcription.`r`n"*360);Set-Content "$p/etat.txt" -Value "Transcription terminée"}
 $s=Get-Content work/SpokenMark.cs -Raw -Encoding UTF8
 $s=$s.Replace('Tests.Run();return 0;', 'Application.EnableVisualStyles();Dashboard.Measure();return 0;')
-$s=$s.Replace('app=Detect.Scan();','Detect.Scan();app="";')
+$s=$s.Replace('app=Detect.Scan(!mic.Checked||syncMic.Checked);','Detect.Scan();app="";')
 $s=$s.Replace(' public Dashboard(bool background=false){',@'
  static void Log(string step){
   using(var p=Process.GetCurrentProcess()){

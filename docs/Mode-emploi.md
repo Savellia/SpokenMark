@@ -36,12 +36,11 @@ Prévenir les participants et recueillir leur accord. Aucune invitation, notific
 
 ## Suivre le mode muet
 
-**Option expérimentale dans Chrome.** Fais un clic droit sur l’icône SpokenMark près de l’horloge et choisis **Réunion dans Chrome dédié** → **Google Meet**, **Google Meet · fenêtre** ou **Teams web**. Rejoins la réunion dans la fenêtre qui s’ouvre. SpokenMark peut alors consulter les commandes de l’appel lorsque tu changes d’onglet, si Chrome et le site les laissent accessibles. Le suivi en arrière-plan reste à confirmer en appel réel. Teams pour Windows et les fenêtres habituelles du navigateur continuent d’utiliser l’accessibilité Windows.
+**Rejoins simplement Teams ou Google Meet comme d’habitude.** Après le choix initial de l’enregistrement automatique avec ton micro, la détection et le suivi se lancent sans intervention dans Teams pour Windows, Teams web ou Google Meet, y compris en application web installée. Aucun profil spécial ni extension à configurer.
 
-Chrome doit être installé dans Program Files. Chaque service dispose d’un profil local distinct qui conserve ta session. Une connexion peut être demandée à la première utilisation. Réserve ces profils aux réunions, car la liaison locale DevTools peut accéder à tout le profil dédié. Elle utilise un canal local sans ouvrir de port de débogage.
+**Capture → Suivre le mode muet** est actif par défaut. Une mise à jour conserve tes choix explicites, notamment le mode manuel ou le micro indépendant. SpokenMark lit les commandes d’appel en français et en anglais via l’accessibilité Windows.
 
-Dans **Capture**, **Suivre le mode muet** est activé par défaut, y compris après une mise à jour. Une fois la réunion détectée, SpokenMark lit les commandes accessibles de Teams pour Windows, de Teams sur le Web ou de Google Meet dans le navigateur ou en application web installée. Les libellés français et anglais sont reconnus. Aucun module complémentaire, appairage ou accès à ton compte n’est nécessaire.
-
+- SpokenMark associe les titres de fenêtres au processus qui utilise l’audio. Si tu rejoins sans session micro, le son des participants et la confirmation des commandes de l’appel peuvent déclencher l’enregistrement. La piste micro reste silencieuse jusqu’à la détection de l’entrée et la confirmation de son activation. Un appel silencieux ou des commandes masquées peuvent retarder le démarrage.
 - **Muet en réunion** indique que ta voix est exclue de la piste micro et du mixage. La piste des participants continue. Dès que le micro est confirmé ouvert, la prise de son reprend au bon endroit.
 - **État inconnu** suspend aussi la piste micro. Affiche la fenêtre ou l’onglet de la réunion et ses commandes. Plusieurs appels ouverts, une fenêtre réduite ou un changement d’interface peuvent empêcher la lecture. Une alerte orange reste visible dans la barre supérieure de SpokenMark et sur son icône près de l’horloge si le suivi est perdu pendant environ deux secondes. Elle disparaît au retour d’un état stable et peut réapparaître pendant le même appel.
 - SpokenMark relit les boutons du micro et de fin d’appel à chaque contrôle. Les événements d’accessibilité Windows déclenchent une vérification immédiate. Une mini-fenêtre ne peut prendre le relais que si elle est associée à la réunion initiale.
@@ -49,6 +48,10 @@ Dans **Capture**, **Suivre le mode muet** est activé par défaut, y compris apr
 - Si tu démarres une capture manuelle sans réunion identifiée, la piste micro reste silencieuse. Pour enregistrer ta voix hors réunion, désactive **Suivre le mode muet** avant de démarrer. Dans ce mode, le micro peut enregistrer même si tu es en sourdine dans l’appel.
 
 Teste une courte réunion sur ton PC. Le micro Windows peut rester indiqué comme utilisé pendant le filtrage. Des bascules très brèves ou signalées tardivement par l’application peuvent échapper à la détection. Quelques syllabes peuvent manquer lors d’une transition. Pour un échange privé, coupe **Mon microphone** dans SpokenMark ou arrête l’enregistrement. La piste des participants peut contenir un retour de ta voix.
+
+### Réglages avancés
+
+**Réglages → Avancé → Chrome dédié** est facultatif. Pour essayer le suivi en arrière-plan, choisis Google Meet, Google Meet en fenêtre ou Teams web puis **Ouvrir Chrome dédié** avant de rejoindre l’appel. Chrome doit être installé dans Program Files. Chaque service conserve sa propre session et peut nécessiter une nouvelle connexion. La liaison locale DevTools peut accéder au profil dédié entier, sans ouvrir de port de débogage. Réserve ce profil aux réunions. Le suivi en arrière-plan dépend de Chrome et du site.
 
 ## Pendant et après
 

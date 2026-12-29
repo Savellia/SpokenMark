@@ -37,16 +37,19 @@ Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-
 
 ## Follow the meeting mute button
 
-**Experimental Chrome option.** Right-click the SpokenMark tray icon and choose **Dedicated Chrome meeting** → **Google Meet**, **Google Meet · window** or **Teams web**. Join the call in the window that opens. This option reads the call controls even when another tab is selected, subject to Chrome and meeting UI availability. Background tracking has yet to be verified in live calls. Teams for Windows and ordinary browser windows still use Windows accessibility.
+**Join Teams or Google Meet as usual.** After you choose automatic recording with your mic once, SpokenMark looks for the call and follows its mute button automatically in Teams for Windows, Teams web and Google Meet. You can use your regular browser or installed web app. No separate Chrome profile, extension or action per meeting is required.
 
-Chrome must be installed in Program Files. Each service uses a separate local profile that keeps its sign-in between sessions. You may need to sign in again the first time. Reserve these profiles for meetings. The local DevTools connection can access the entire dedicated profile. It uses a pipe and opens no debugging port.
+**Record → Follow meeting mute** is on by default. Upgrades preserve explicit choices, including manual mode and an independent mic. SpokenMark reads English and French call controls through Windows accessibility.
 
-**Record → Follow meeting mute** is on by default for new and existing installations. During a detected call, SpokenMark uses Windows accessibility controls to check the microphone button in Teams for Windows, Teams on the web or Google Meet in a browser or installed web app. It recognizes English and French controls. No extension, pairing or additional account permission is required.
-
+- Browser window titles are matched to the process using audio. If the meeting starts without a microphone session, audible playback and verified live call controls can trigger recording. There is no local voice track content until an input is available and the mic is confirmed on. Silent calls or hidden controls can delay detection.
 - Windows accessibility events trigger a fresh check of the microphone and leave buttons, with regular polling as a fallback. SpokenMark also checks a floating call window when it can link it to the original meeting.
 - **Muted in call** or **Unknown** keeps the local microphone silent in both its track and the mix. Incoming audio continues. When the control shows that the microphone is back on, recording of your voice resumes automatically. Turning off **My microphone** always takes priority.
 - Keep Meet in its own browser window with the meeting tab selected while you work elsewhere. Switching tabs can hide the controls even with picture-in-picture. A minimized window, conflicting calls or a changed interface can also prevent detection. If tracking is lost, the app header and tray icon turn amber until the status is stable again. Bring the meeting window or tab back into view. A manual recording without an identified meeting also keeps the microphone silent. For independent voice recording, turn off **Follow meeting mute** before recording. This will capture your mic even when muted in a meeting.
 - **Test your setup first.** Windows can continue to show the mic in use. The app filters the captured signal locally. Brief mute changes between checks or delayed controls can be missed, and a short piece of speech at a transition can be lost. For private conversations, turn off **My microphone** in SpokenMark or stop recording. Audio returned through speakers or loopback can still be recorded.
+
+### Advanced settings
+
+**Settings → Advanced → Dedicated Chrome** is optional. For experimental background tracking, select Google Meet, Google Meet in a window or Teams web and click **Open dedicated Chrome** before joining. Chrome must be installed in Program Files. Each service uses its own persistent profile and may require a new sign-in. The local DevTools pipe can access that entire dedicated profile. Reserve it for meetings. No debugging port is opened. Background tracking remains subject to Chrome and site behavior.
 
 ## Try it in three steps
 

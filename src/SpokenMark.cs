@@ -96,10 +96,10 @@ class Detect { public static int Check(){   for(int i=0;i<30;i++){
   }
   try{using(var p=Process.GetProcessById(pid))return p.ProcessName.ToLowerInvariant();}catch{return "";}
  }
- static Dictionary<string,DateTime> seen=new Dictionary<string,DateTime>();
+ static readonly Regex browser=new Regex("^(chrome|msedge|firefox|brave|opera|vivaldi|arc|msedgewebview2|chrome_proxy|msedge_proxy)$",RegexOptions.CultureInvariant);
  public static string Match(string name,string title){
   if(name=="teams"||name=="ms-teams")return "Teams";
-  if(!Regex.IsMatch(name,"^(chrome|msedge|firefox|brave|opera|vivaldi|arc|msedgewebview2|chrome_proxy|msedge_proxy)$"))return "";
+  if(!browser.IsMatch(name))return "";
   if(Regex.IsMatch(title,@"\b(Google Meet|Meet\s*[-–—:|]|meet\.google\.com|[a-z]{3}-[a-z]{4}-[a-z]{3}\b)",RegexOptions.IgnoreCase))return "Meet";
   if(Regex.IsMatch(title,@"\bMicrosoft Teams\b|\bteams\.(?:(?:live|microsoft)\.com|cloud\.microsoft|microsoft\.us)|\| Teams\b",RegexOptions.IgnoreCase))return "Teams";
   return "";
@@ -115,49 +115,74 @@ class Detect { public static int Check(){   for(int i=0;i<30;i++){
  public static int pid;
  public static string input,owner="",hold="";
  static readonly Regex candidate=new Regex("meet|teams|[a-z]{3}-[a-z]{4}-[a-z]{3}",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
- static readonly string[] services={"Meet","Teams"};
- public static string Scan(){
-  // While a meeting is locked to its owner the title is no longer needed.
-  if(hold==""){
-   var t=new StringBuilder(512);
-   EnumWindows(delegate(IntPtr h,IntPtr l){
-    if(IsWindowVisible(h)&&GetWindowText(h,t,512)>0){
-     string title=t.ToString();
-     if(candidate.IsMatch(title)){
-      int id;GetWindowThreadProcessId(h,out id);string n=Name(id), app=Match(n,title);
-      if(app!="")seen[n+"|"+app]=DateTime.UtcNow;
-     }
-    }return true;
-   },IntPtr.Zero);
+ // Scope title hints to the actual audio owner. A Meet tab in another
+ // Chrome process (including a dedicated profile) is not evidence here.
+ internal sealed class Calls {
+  readonly Dictionary<int,int> hints=new Dictionary<int,int>();
+  internal void Add(int root,string service){
+   if(root<=0||service=="")return;
+   hints[root]=Get(root)|(service=="Teams"?1:2);
   }
-  string appName="",processName="";int root=0;
-  string endpoint=SessionProbe.Find(DataFlow.Capture,delegate(int id){
-   string n=Name(id);if(n=="")return false;
-   if(hold!=""){
-    if(n!=owner||AppAudio.Root(id)!=pid)return false;
-    root=pid;processName=owner;appName=hold;return true;
-   }
-   if(n=="chrome"){
-    int browserRoot=AppAudio.Root(id);
-    var web=CallBrowser.For(browserRoot);
-    if(web!=null){
-     // Never fall back to a title in the dedicated process.
-     var confirmed=web.Active();
-     if(confirmed=="")return false;
-     root=browserRoot;processName=n;appName=confirmed;return true;
+  internal int Get(int root){int mask;return hints.TryGetValue(root,out mask)?mask:0;}
+  internal bool Any{get{return hints.Count>0;}}
+ }
+ static Calls Windows(){
+  var calls=new Calls();
+  var t=new StringBuilder(512);
+  EnumWindows(delegate(IntPtr h,IntPtr l){
+   if(IsWindowVisible(h)&&GetWindowText(h,t,512)>0){
+    string title=t.ToString();
+    if(candidate.IsMatch(title)){
+     int id;GetWindowThreadProcessId(h,out id);
+     string app=Match(Name(id),title);
+     if(app!="")calls.Add(AppAudio.Root(id),app);
     }
    }
+   return true;
+  },IntPtr.Zero);
+  return calls;
+ }
+ internal static string Select(int hints,bool playing,string verified){
+  if(verified=="Teams"&&(hints&1)!=0)return "Teams";
+  if(verified=="Meet"&&(hints&2)!=0)return "Meet";
+  if(playing||hints==3)return "";
+  return hints==1?"Teams":hints==2?"Meet":"";
+ }
+ public static string Scan(bool allowPlayback=true){
+  Calls calls=hold==""?Windows():null;
+  string appName="",processName="";int root=0;
+  bool MatchSession(int id,bool playing){
+   string n=Name(id);if(n=="")return false;
+   bool teams=n=="ms-teams"||n=="teams";
+   if(!teams&&!browser.IsMatch(n))return false;
+   int actual=AppAudio.Root(id);
+   if(hold!=""){
+    if(actual!=pid)return false;
+    root=pid;processName=owner;appName=hold;return true;
+   }
    string found="";
-   if(n=="ms-teams"||n=="teams")found="Teams";
-   else foreach(string a in services){
-    DateTime last;
-    if(seen.TryGetValue(n+"|"+a,out last)&&(DateTime.UtcNow-last).TotalSeconds<15){found=a;break;}
-    if(n=="msedgewebview2"&&seen.TryGetValue("ms-teams|Teams",out last)&&(DateTime.UtcNow-last).TotalSeconds<15){found="Teams";break;}
+   var web=n=="chrome"?CallBrowser.For(actual):null;
+   if(web!=null){
+    // A dedicated connection is authoritative only for its own browser.
+    found=web.Active();
+   }else{
+    if(n=="msedgewebview2"){
+     string parent=Name(actual);teams=parent=="ms-teams"||parent=="teams";
+    }
+    int hints=teams?1:calls.Get(actual);
+    if(hints==0)return false;
+    // Playback alone might just be a notification. Require live call
+    // controls for listen-only starts and for competing service titles.
+    string verified=playing||hints==3?CallProbe.Confirm(actual,hints):"";
+    found=Select(hints,playing,verified);
    }
    if(found=="")return false;
-   appName=found;root=AppAudio.Root(id);processName=n;return true;
-  });
-  if(endpoint==null)return "";
+   appName=found;root=actual;processName=n;return true;
+  }
+  string endpoint=SessionProbe.Find(DataFlow.Capture,id=>MatchSession(id,false));
+  if(endpoint==null){
+   if(!allowPlayback||hold!=""||!calls.Any||SessionProbe.Find(DataFlow.Render,id=>MatchSession(id,true))==null)return "";
+  }
   input=endpoint;owner=processName;pid=root;return appName;
  }
 }
@@ -243,7 +268,7 @@ class Capture : IDisposable {
  public bool Unconfirmed {
   get{lock(gate){
    long now=clock.ElapsedMilliseconds*16;
-   return timeline!=null&&!localOff&&warning==""&&timeline.At(now)!=MicState.Muted&&!timeline.Ready(now);
+   return timeline!=null&&tracks.Count>1&&!localOff&&warning==""&&timeline.At(now)!=MicState.Muted&&!timeline.Ready(now);
   }}
  }
  public bool CallPresent {
@@ -257,6 +282,7 @@ class Capture : IDisposable {
     if(timeline==null)return "";
     long now=clock.ElapsedMilliseconds*16;
     if(timeline.At(now)==MicState.Muted)return Lang.T("Muet en réunion","Muted in call");
+    if(waitingInput)return Lang.T("Micro en attente","Waiting for mic");
     if(!timeline.Ready(now))return Lang.T("État inconnu","Unknown");
     return "";
    }
@@ -305,6 +331,13 @@ class Capture : IDisposable {
    return outputName;
   }
  }
+ // Do not open the Windows default microphone when a muted call has
+ // only a playback session. Keep its track silent until the app uses an input.
+ bool waitingInput;
+ public void AwaitMicrophone(){
+  Add(null);
+  lock(gate){waitingInput=true;micName=Lang.T("En attente du micro de l’appel","Waiting for call microphone");}
+ }
  public void Microphone(string id){
   WasapiCapture next=null;
   try{
@@ -319,7 +352,7 @@ class Capture : IDisposable {
     next.RecordingStopped+=delegate{lock(gate)if(microphone==next){ResetMic();warning=Lang.T("Micro interrompu","Microphone disconnected");}};
     next.StartRecording();
     var old=microphone;
-    lock(gate){ResetMic();microphone=next;inputId=d.ID;micName=d.FriendlyName;warning="";quietMic=0;}
+    lock(gate){ResetMic();microphone=next;waitingInput=false;inputId=d.ID;micName=d.FriendlyName;warning="";quietMic=0;}
     devices.Add(next);
     if(old!=null){devices.Remove(old);old.Dispose();}
    }
@@ -476,7 +509,7 @@ class Dashboard:SpokenForm {
  void SetLoss(bool lost){
   if(warnedUnknown==lost)return;
   warnedUnknown=lost;RefreshTray();
-  if(lost)tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),Lang.T("Affiche la réunion pour rétablir le suivi du micro. La piste des participants continue.","Show the meeting to restore mic tracking. Incoming audio continues."),ToolTipIcon.Warning);
+  if(lost)tray.ShowBalloonTip(5000,Lang.T("Micro suspendu","Mic paused"),Lang.T("Reprise automatique dès que l’état du micro est confirmé. Les participants restent enregistrés.","Mic audio resumes automatically once confirmed. Incoming audio continues."),ToolTipIcon.Warning);
  }
  bool warnedUnknown;
  int lastRebind=-20;
@@ -557,7 +590,7 @@ class Dashboard:SpokenForm {
     if(search!=null)search.Dispose();search=null;tabs.SelectedIndex=0;
     Ui.Alert(this,Lang.T("Vérifie la présence du module SpokenMark-Search.exe et du connecteur dans le dossier SpokenMark.","Check that SpokenMark-Search.exe and the connector are in the SpokenMark folder."),Lang.T("Recherche indisponible","Search unavailable"));
    }
-  }else if(i==3&&prefs==null){prefs=new Preferences(output);tabs.pages[3].Controls.Add(prefs);}
+  }else if(i==3&&prefs==null){prefs=new Preferences(output,OpenAdvanced);tabs.pages[3].Controls.Add(prefs);}
   if(i!=1)RefreshCount();
  }
  void RefreshCount(){
@@ -605,22 +638,17 @@ class Dashboard:SpokenForm {
   folder=Ui.Action(p,Lang.T("Mes fichiers","My files"),w-174,h-49,146,36,()=>Ui.Folder(dir),false,Ui.RB);
   tabs.Changed=ViewChanged;VisibleChanged+=delegate{ViewChanged();};
  }
- void OpenDedicated(string service,bool standalone){
-  if(rec!=null)return;
-  string question=Lang.T("Ce profil Chrome séparé est réservé aux réunions. La liaison de diagnostic locale donne accès au profil entier. SpokenMark vérifie les onglets et lit les commandes d’appel de "+service+". Aucun port réseau de diagnostic. Ferme cette fenêtre avant de quitter SpokenMark.",
-    "Use this separate Chrome profile only for meetings. The local diagnostic connection can access this entire profile. SpokenMark checks tabs and reads "+service+" call controls. No debugging network port is opened. Close this browser before quitting SpokenMark.");
-  if(MessageBox.Show(this,question,service+" · SpokenMark",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
-  try{CallBrowser.Open(service,standalone);}catch{Ui.Alert(this,Lang.T("Vérifie Chrome et ferme le profil de réunion déjà ouvert.","Check Chrome and close any existing meeting profile."),"SpokenMark");}
+ void OpenAdvanced(){
+  using(var window=new AdvancedSettings(rec==null)){
+   if(window.ShowDialog(this)!=DialogResult.OK)return;
+   if(rec!=null){Ui.Alert(this,Lang.T("Un enregistrement est en cours.","A recording is in progress."),"SpokenMark");return;}
+   try{CallBrowser.Open(window.Service,window.Standalone);}
+   catch{Ui.Alert(this,Lang.T("Vérifie Chrome et ferme le profil de réunion déjà ouvert.","Check Chrome and close any existing meeting profile."),"SpokenMark");}
+  }
  }
  void SetupTray(){
   liveIcon=RecordingIcon(false);pausedIcon=RecordingIcon(true);
   tray=new NotifyIcon();var menu=new ContextMenuStrip();
-  var dedicated=new ToolStripMenuItem(Lang.T("Réunion dans Chrome dédié","Dedicated Chrome meeting"));
-  dedicated.DropDownItems.Add("Google Meet",null,delegate{OpenDedicated("Meet",false);});
-  dedicated.DropDownItems.Add("Google Meet · "+Lang.T("fenêtre","window"),null,delegate{OpenDedicated("Meet",true);});
-  dedicated.DropDownItems.Add("Teams web",null,delegate{OpenDedicated("Teams",false);});
-  menu.Items.Add(dedicated);
-  menu.Opening+=delegate{dedicated.Enabled=rec==null;};
   menu.Items.Add(Lang.T("Ouvrir SpokenMark","Open SpokenMark"),null,delegate{OpenPanel();});
   menu.Items.Add(Lang.T("Transcriptions","Transcripts"),null,delegate{OpenReader();});
   menu.Items.Add(Lang.T("Recherche","Search"),null,delegate{OpenSearch();});
@@ -676,6 +704,7 @@ class Dashboard:SpokenForm {
  }
  string IdleHint(){
   if(!auto.Checked&&mic.Checked&&syncMic.Checked)return Lang.T("Micro coupé sans appel identifié. Pour enregistrer hors réunion, désactive « Suivre le mode muet ».","Mic off without a detected call. To record outside meetings, turn off Follow meeting mute.");
+  if(auto.Checked&&mic.Checked&&syncMic.Checked)return Lang.T("Rejoins Teams ou Google Meet. L’enregistrement et le suivi du micro démarrent automatiquement.","Join Teams or Google Meet. Recording and mic tracking start automatically.");
   return auto.Checked?Lang.T("Teams et Google Meet seront enregistrés dès leur détection.","Recording will start when a Teams or Google Meet call is detected."):Lang.T("Clique sur Enregistrer pour lancer une capture. Choisis la sortie dans Réglages.","Click Record to start. Choose an output in Settings.");}
  void Begin(string app){
   try{
@@ -696,9 +725,11 @@ class Dashboard:SpokenForm {
      remote=d.FriendlyName;rec.Add(new WasapiLoopbackCapture(d));
     }
    }else{remote=output.Text;rec.Add(new WasapiLoopbackCapture(devices[output.SelectedIndex-1]));}
+   bool listening=app!=""&&Detect.input==null;
+   if((mic.Checked&&syncMic.Checked)||listening)rec.FollowMeeting(app,app==""?0:Detect.pid);
    if(mic.Checked){
-    if(syncMic.Checked)rec.FollowMeeting(app,app==""?0:Detect.pid);
-    rec.Microphone(app==""?null:Detect.input);
+    if(listening)rec.AwaitMicrophone();
+    else rec.Microphone(app==""?null:Detect.input);
    }
    originalRemote=remote;
    if(Preferences.Flac)File.WriteAllText(Path.Combine(session,"capture.flac.tmp"),"SpokenMark-3:"+Path.GetFileName(session));
@@ -709,7 +740,7 @@ class Dashboard:SpokenForm {
    detail.Text=(source==""?Lang.T("Sortie complète","All output"):Lang.T("Audio de la réunion","Meeting audio"))+"   ·   "+MicDescription();
    ShowTime();
       previousWarning=rec.warning;RefreshTray();ViewChanged();
-   tray.ShowBalloonTip(5000,Lang.T("Enregistrement • ","Recording • ")+(app==""?Lang.T("Manuel","Manual"):app),rec.warning!=""?rec.warning:!mic.Checked?MicDescription():syncMic.Checked?(app==""?Lang.T("Réunion non identifiée. Micro coupé.","No meeting identified. Mic off."):Lang.T("Micro synchronisé. Coupé si muet ou état inconnu.","Mic sync on. Muted if unknown or muted in the call.")):Lang.T("Micro actif même en mode muet.","Mic stays on even when muted in the call."),ToolTipIcon.Info);
+   tray.ShowBalloonTip(5000,Lang.T("Enregistrement • ","Recording • ")+(app==""?Lang.T("Manuel","Manual"):app),rec.warning!=""?rec.warning:!mic.Checked?MicDescription():syncMic.Checked?(app==""?Lang.T("Réunion non identifiée. Micro coupé.","No meeting identified. Mic off."):Lang.T("Suivi automatique du micro. Son coupé si muet ou non confirmé.","Automatic mic tracking. Silent when muted or unconfirmed.")):Lang.T("Micro actif même en mode muet.","Mic stays on even when muted in the call."),ToolTipIcon.Info);
   }catch(Exception e){Fail(e.Message);}
  }
  void ShowTime(){
@@ -742,7 +773,7 @@ class Dashboard:SpokenForm {
     ShowTime();if(previousWarning!=rec.warning){previousWarning=rec.warning;RefreshTray();tray.ShowBalloonTip(5000,"SpokenMark",previousWarning,ToolTipIcon.Warning);}detail.Text=(source==""?Lang.T("Sortie complète • arrêt manuel","All output • stop manually"):source+" • "+(rec.fallback?Lang.T("sortie complète","all output"):Detect.owner)+Lang.T(" • arrêt automatique"," • automatic stop"))+"\n"+(rec.warning!=""?rec.warning:current+" • "+(rec.level>30?Lang.T("Son reçu","Receiving audio"):Lang.T("Silence sur la piste distante","Remote track silent")));
     detail.BackColor=warnedUnknown?Color.FromArgb(255,239,210):Color.Transparent;
     detail.ForeColor=warnedUnknown?Color.FromArgb(122,63,0):Ui.Muted;
-    if(warnedUnknown&&rec.warning=="")detail.Text=Lang.T("Suivi du micro interrompu. Affiche la fenêtre ou l’onglet de la réunion.","Mic tracking interrupted. Show the meeting window or tab.")+Environment.NewLine+current;
+    if(warnedUnknown&&rec.warning=="")detail.Text=Lang.T("Suivi en pause · reprise automatique dès que l’état est confirmé.","Tracking paused · resumes automatically when confirmed.")+Environment.NewLine+current;
     if(rec.Time.TotalHours>=12){Fail(Lang.T("Limite de 12 h atteinte.","12-hour limit reached."));return;}
    }
    if(++cycles%10==0)RefreshCount();
@@ -750,13 +781,13 @@ class Dashboard:SpokenForm {
    if(cycles%2!=0)return;
    if(rec!=null&&source=="")return;
    string app;
-   try{app=Detect.Scan();}catch{if(rec==null)detail.Text=Lang.T("Détection indisponible. Enregistrement manuel possible.","Detection unavailable. Manual recording is available.");else if(source!="")Fail(Lang.T("Détection indisponible.","Detection unavailable."));return;}
+   try{app=Detect.Scan(!mic.Checked||syncMic.Checked);}catch{if(rec==null)detail.Text=Lang.T("Détection indisponible. Enregistrement manuel possible.","Detection unavailable. Manual recording is available.");else if(source!="")Fail(Lang.T("Détection indisponible.","Detection unavailable."));return;}
    if(app==""&&rec!=null&&source!=""&&rec.CallPresent)app=source;
    if(app==""&&desktopTeams&&rec!=null&&source!=""&&rec.level>=80){using(var checking=Detect.PlayingTeams()){if(checking!=null)app="Teams";}}
    if(app==""){misses++;if(misses>=5){blocked=false;last="";if(rec!=null&&source!=""){End();return;}}}
    else{
     misses=0;
-    if(rec!=null&&source!=""&&mic.Checked&&(rec.inputId!=Detect.input||rec.warning!="")&&rec.Time.TotalSeconds-lastRebind>8){
+    if(rec!=null&&source!=""&&mic.Checked&&Detect.input!=null&&(rec.inputId!=Detect.input||rec.warning!="")&&rec.Time.TotalSeconds-lastRebind>8){
       lastRebind=(int)rec.Time.TotalSeconds;
       rec.Microphone(Detect.input);scope.SetSource(RemoteName(),rec.micName);
     }

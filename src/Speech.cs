@@ -5,15 +5,47 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using NAudio.Wave;
+// Optional, explicitly launched browser sessions are kept out of the tray.
+sealed class AdvancedSettings:SpokenForm {
+ internal string Service;
+ internal bool Standalone;
+ public AdvancedSettings(bool available){
+  Text=Lang.T("Réglages avancés","Advanced settings");
+  StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;
+  ShowInTaskbar=false;MaximizeBox=MinimizeBox=false;BackColor=Ui.Paper;
+  AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
+  ClientSize=new Size(552,339);Font=Ui.Face();
+  Ui.Text(this,Lang.T("Chrome dédié","Dedicated Chrome"),24,16,500,38,16,true);
+  Ui.Text(this,Lang.T("Option expérimentale pour le suivi du micro en arrière-plan. Pour une réunion habituelle, rejoins simplement Teams ou Meet.",
+   "Experimental background mic tracking. For everyday calls, just join Teams or Meet as usual."),25,58,500,53);
+  Ui.Text(this,Lang.T("Ce profil séparé conserve ta connexion. La liaison locale permet d’accéder au profil entier. Réserve-le aux réunions et ferme-le avant de quitter SpokenMark.",
+   "This separate profile keeps you signed in. The local connection can access the entire profile. Use it only for meetings and close it before quitting SpokenMark."),25,112,500,76);
+  var options=Ui.Put(this,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=Lang.T("Service de réunion","Meeting service")},26,202,500,31);
+  options.Items.AddRange(new[]{"Google Meet","Google Meet · "+Lang.T("fenêtre","window"),"Teams web"});
+  options.SelectedIndex=0;
+  options.Enabled=available;
+  Ui.Text(this,available?Lang.T("Une connexion à Google ou Microsoft peut être nécessaire.","You may need to sign in to Google or Microsoft."):
+   Lang.T("Disponible après l’enregistrement.","Available after recording."),26,231,500,28,9);
+  var cancel=Ui.Action(this,Lang.T("Fermer","Close"),150,274,124,40);
+  CancelButton=cancel;cancel.DialogResult=DialogResult.Cancel;
+  var launch=Ui.Action(this,Lang.T("Ouvrir Chrome dédié","Open dedicated Chrome"),286,274,240,40,delegate{
+   Service=options.SelectedIndex==2?"Teams":"Meet";Standalone=options.SelectedIndex==1;
+   DialogResult=DialogResult.OK;
+  },true);
+  launch.Name="OpenDedicated";launch.Enabled=available;
+ }
+}
 class Preferences:UserControl {
  static string Flag(string name){return Path.Combine(Path.GetDirectoryName(Speech.Root),name);}
  public static bool Flac{get{return !File.Exists(Flag("wav"));}}
  public static bool Progressive{get{return !File.Exists(Flag("apres"));}}
  static void Set(string name,bool check){if(check)File.WriteAllText(Flag(name),"");else if(File.Exists(Flag(name)))File.Delete(Flag(name));}
- public Preferences(ComboBox output){
+ public Preferences(ComboBox output,Action advanced=null){
   Directory.CreateDirectory(Speech.Root);Dock=DockStyle.Fill;Size=new Size(1032,622);BackColor=Ui.Paper;Font=Ui.Face();ForeColor=Ui.Ink;
-  Ui.Text(this,Lang.T("Réglages","Settings"),26,15,415,42,19,true);
-  Ui.Text(this,Lang.T("Les modifications sont enregistrées sur ce PC.","Changes are saved on this computer."),28,56,438,23);
+  Ui.Text(this,Lang.T("Réglages","Settings"),26,15,278,42,19,true);
+  Ui.Text(this,Lang.T("Enregistrés sur ce PC.","Saved on this PC."),28,56,260,23);
+  var more=Ui.Action(this,Lang.T("Avancé","Advanced"),444,23,133,41,advanced,false,Ui.RT);
+  more.Name="AdvancedButton";more.Enabled=advanced!=null;
   Ui.Action(this,Lang.T("À propos","About"),589,23,134,41,()=>AboutWindow.Open(FindForm()),false,Ui.RT).Name="AboutButton";
   Ui.Action(this,Lang.T("Langue et mises à jour","Language and updates"),735,23,269,41,delegate{
    using(var window=new LanguageUpdatesWindow())window.ShowDialog(FindForm());

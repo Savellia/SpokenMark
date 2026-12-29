@@ -104,7 +104,7 @@ class Client:IDisposable {
   writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
   reader=new StreamReader(proc.StandardOutput.BaseStream,Encoding.UTF8);
   try{
-   Rpc("initialize",new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="SpokenMark Windows",version="0.4.2"}});
+   Rpc("initialize",new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="SpokenMark Windows",version="0.4.3"}});
    writer.WriteLine(Json.Write(new{jsonrpc="2.0",method="notifications/initialized"}));
   }catch{Dispose();throw;}
  }

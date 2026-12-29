@@ -130,6 +130,18 @@ static class PolicyTests {
   Check(binding.Resolve(1,h,MicState.Open)==MicState.Open&&binding.Resolve(2,h,MicState.Open)==MicState.Unknown&&
         binding.Resolve(1,new IntPtr(222),MicState.Open)==MicState.Unknown&&binding.Resolve(0,IntPtr.Zero,MicState.Open)==MicState.Unknown&&
         binding.Resolve(1,h,MicState.Muted)==MicState.Muted,"Ambiguous windows, window switch, loss and recovery");
+  var calls=new Detect.Calls();
+  calls.Add(101,"Meet");calls.Add(202,"Teams");
+  Check(Detect.Select(calls.Get(101),false,"")=="Meet"&&Detect.Select(calls.Get(202),false,"")=="Teams"&&
+        Detect.Select(calls.Get(303),false,"")=="","No cross-profile title leakage");
+  Check(Detect.Select(calls.Get(101),true,"")==""&&Detect.Select(calls.Get(101),true,"Teams")==""&&
+        Detect.Select(calls.Get(101),true,"Meet")=="Meet","Playback requires verified matching call controls");
+  calls.Add(101,"Teams");
+  Check(Detect.Select(calls.Get(101),false,"")==""&&Detect.Select(calls.Get(101),false,"Teams")=="Teams"&&
+        Detect.Select(calls.Get(101),true,"Meet")=="Meet","Ambiguous service titles require a live call");
+  Check(Detect.Match("ms-teams","")=="Teams"&&Detect.Match("chrome","Google Meet")=="Meet"&&
+        Detect.Match("msedge","Call | Microsoft Teams")=="Teams"&&Detect.Match("notepad","Google Meet")=="",
+        "Automatic matching in desktop and ordinary web clients");
   var timeline=new MicTimeline();
   Check(!timeline.Ready(0)&&timeline.At(1)==MicState.Unknown,"No mic on startup");
   timeline.Observe(MicState.Open,100,200);
@@ -209,7 +221,13 @@ static class PolicyTests {
   Snapshot(new WelcomeChoice(),"welcome");
   Snapshot(new PrivacyWindow(),"privacy");
   using(var frame=new SpokenForm{ClientSize=new Size(1032,622)}){
-   frame.Controls.Add(new Preferences(new ComboBox()));
+   frame.Controls.Add(new Preferences(new ComboBox(),delegate{}));
+   Check(frame.Controls.Find("AdvancedButton",true).Single().Enabled,"Advanced settings entry");
+   using(var options=new AdvancedSettings(true))
+    Check(options.Service==null&&options.Controls.Find("OpenDedicated",true).Single().Enabled,"Chrome stays optional until explicit launch");
+   using(var options=new AdvancedSettings(false))
+    Check(!options.Controls.Find("OpenDedicated",true).Single().Enabled,"Dedicated Chrome locked during capture");
+   Snapshot(new AdvancedSettings(true),"advanced");
    Check(frame.Controls.Find("AboutButton",true).Single().Text==Lang.T("À propos","About"),"About button");
    Snapshot(frame,"preferences");
   }

@@ -124,3 +124,38 @@ internal sealed class MicWatcher : IDisposable {
  }
  public void Dispose(){stop.Set();if(thread.Join(650))stop.Dispose();}
 }
+
+// Resolve an ambiguous title or an incoming-audio-only start without
+// blocking the recorder. Only a service name crosses the process boundary.
+// Recheck the audio owner on every scan and consume each result at most once.
+internal static class CallProbe {
+ static readonly object gate=new object();
+ static int process,mask;
+ static string answer="";
+ static bool busy;
+ static long completed=-10000;
+ internal static string Confirm(int pid,int hints){
+  lock(gate){
+   long age=CallBrowser.Now-completed;
+   if(busy)return "";
+   if(pid==process&&hints==mask&&age<(answer.Length==0?8000:3200)){
+    string result=answer;answer="";return result;
+   }
+   busy=true;process=pid;mask=hints;answer="";
+   ThreadPool.QueueUserWorkItem(delegate{
+    string result="";
+    try{
+     var info=new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location,"--meeting-mic auto "+pid){
+      WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory,UseShellExecute=false,CreateNoWindow=true
+     };
+     using(var child=Process.Start(info)){
+      if(!child.WaitForExit(2600))child.Kill();
+      else result=child.ExitCode==10?"Teams":child.ExitCode==11?"Meet":"";
+     }
+    }catch{}
+    finally{lock(gate){answer=result;completed=CallBrowser.Now;busy=false;}}
+   });
+   return "";
+  }
+ }
+}

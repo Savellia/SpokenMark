@@ -57,7 +57,7 @@ $s=$s.Replace(' public Dashboard(bool background=false){',@'
  }
  public Dashboard(bool background=false){
 '@)
-$s=$s.Replace('rec.ApplicationAudio(Detect.pid);','rec.Add(null);').Replace('rec.Microphone(app==""?null:Detect.input);','rec.Add(null);').Replace('app=Detect.Scan();','app=fake;').Replace('tray.ShowBalloonTip','if(false)tray.ShowBalloonTip').Replace('string dir=Path.Combine(UserData.Root,"Audio");','string dir=Speech.Root;')
+$s=$s.Replace('rec.ApplicationAudio(Detect.pid);','rec.Add(null);').Replace('rec.Microphone(app==""?null:Detect.input);','rec.Add(null);').Replace('app=Detect.Scan(!mic.Checked||syncMic.Checked);','app=fake;').Replace('tray.ShowBalloonTip','if(false)tray.ShowBalloonTip').Replace('string dir=Path.Combine(UserData.Root,"Audio");','string dir=Speech.Root;')
 $s=$s.Replace('Local\\SpokenMarkRecorder','Local\\SpokenMarkQACheck')
 Set-Content work/QA.cs $s
 $w=(Get-Content work/Jobs.cs -Raw).Replace('Local\\SpokenMarkWhisper','Local\\SpokenMarkQAWorker').Replace('Path.Combine(UserData.Root,"Audio")','Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"audio")')

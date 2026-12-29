@@ -300,7 +300,7 @@ internal static class MeetingControls {
       }
       if(!v.call){
        if(h==Primary&&!v.iconic&&native){Forget();return MicState.Unknown;}
-       if(!native&&Eligible(h)&&!v.small){Forget();return MicState.Unknown;}
+       if(!native&&Eligible(h)&&!v.small&&!(h==Primary&&v.iconic)){Forget();return MicState.Unknown;}
        continue;
       }
       if(v.small&&h!=Primary){
@@ -314,7 +314,7 @@ internal static class MeetingControls {
      if(a!=null&&Window!=0&&!native&&a.key!=key){Forget();return MicState.Unknown;}
      // Never acquire a new call from a floating toolbar alone.
      if(Window==0){
-      if(a==null||!a.Usable||a.iconic||b!=null){Forget();return MicState.Unknown;}
+      if(a==null||!a.Usable||b!=null){Forget();return MicState.Unknown;}
       key=a.key;
      }
      if(a==null&&b==null){Forget();return MicState.Unknown;}
@@ -323,7 +323,9 @@ internal static class MeetingControls {
     }
     value=main==null?MicState.Unknown:main.result;
     if(mini!=null){
-     if(main!=null&&!main.Usable)return MicState.Unknown;
+     // A minimized parent may still advertise Leave after its microphone
+     // control disappears. Only a verified, linked mini-window can take over.
+     if(main!=null&&!main.Usable&&(!main.iconic||main.microphone!=null))return MicState.Unknown;
      if(native&&main==null&&IsWindowVisible(Primary)&&!IsIconic(Primary))return MicState.Unknown;
      // A floating window is never a new primary. Require a native owner or
      // two agreeing controls in the same Teams process. Browser PiP needs
@@ -342,7 +344,19 @@ internal static class MeetingControls {
  }
  internal static int Serve(string service,string value){
   int pid;
-  if((service!="Meet"&&service!="Teams")||!int.TryParse(value,out pid)||pid<=0)return 1;
+  if(!int.TryParse(value,out pid)||pid<=0)return 1;
+  if(service=="auto"){
+   // Only the service leaves this short-lived reader. A second, independent
+   // watcher will still have to confirm each interval of microphone audio.
+   string name=Detect.Name(pid);
+   bool native=name=="ms-teams"||name=="teams";
+   using(var teams=new Reader(pid,"Teams"))
+   using(var meet=native?null:new Reader(pid,"Meet")){
+    bool a=teams.Read()!=MicState.Unknown,b=meet!=null&&meet.Read()!=MicState.Unknown;
+    return a==b?0:a?10:11;
+   }
+  }
+  if(service!="Meet"&&service!="Teams")return 1;
   using(var owner=System.Diagnostics.Process.GetProcessById(pid))
   using(var reader=new Reader(pid,service)){
    string cmd;

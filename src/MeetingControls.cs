@@ -140,12 +140,12 @@ internal static partial class MeetingControls {
  // switches. Accelerate discovery only during a bounded transition, never
  // extend an old microphone observation or change the browser's permission.
  internal sealed class AutoPip {
-  bool initialized,selected;
+  bool initialized,selected,floating;
   long until;
-  internal void Observe(bool active,bool onTab,long now){
+  internal void Observe(bool active,bool onTab,long now,bool hasPip=false){
    if(!active){initialized=false;until=0;return;}
-   if(initialized&&selected!=onTab)until=now+800;
-   initialized=true;selected=onTab;
+   if(initialized&&(selected!=onTab||floating!=hasPip))until=now+800;
+   initialized=true;selected=onTab;floating=hasPip;
   }
   internal int Delay(long now){return now<until?20:80;}
  }
@@ -182,10 +182,22 @@ internal static partial class MeetingControls {
   return found;
  }
  static readonly Condition nativeWindow=new PropertyCondition(AutomationElement.NativeWindowHandleProperty,0,PropertyConditionFlags.None);
+ [ThreadStatic] static CacheRequest windowRequest;
+ static CacheRequest WindowProperties{
+  get{
+   if(windowRequest==null){
+    var r=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.None};
+    r.Add(AutomationElement.NativeWindowHandleProperty);
+    windowRequest=r;
+   }
+   return windowRequest;
+  }
+ }
  static bool AttachedTo(AutomationElement e,IntPtr h){
   if(e==null||h==IntPtr.Zero)return false;
-  var top=new TreeWalker(new NotCondition(nativeWindow)).GetParent(e);
-  return top!=null&&top.Current.NativeWindowHandle!=0&&GetAncestor(new IntPtr(top.Current.NativeWindowHandle),2)==h;
+  var top=new TreeWalker(new NotCondition(nativeWindow)).GetParent(e,WindowProperties);
+  int handle=top==null?0:top.Cached.NativeWindowHandle;
+  return handle!=0&&GetAncestor(new IntPtr(handle),2)==h;
  }
  static bool LiveTab(AutomationElement tab,IntPtr h,string room){
   return tab!=null&&tab.Current.ControlType==ControlType.TabItem&&Room(tab.Current.Name)==room&&
@@ -306,9 +318,17 @@ internal static partial class MeetingControls {
    }catch{}
   }
   int revision;
-  internal Signals(){changed=Changed;structure=Structure;}
+  internal Signals(bool desktop){this.desktop=desktop;changed=Changed;structure=Structure;}
   internal int Revision{get{return System.Threading.Volatile.Read(ref revision);}}
-  void Changed(object sender,AutomationPropertyChangedEventArgs e){Invalidate();}
+  // Hiding the native Teams toolbar is a request to check both surfaces
+  // immediately. Only a fresh, linked pair can bracket this interval.
+  // Never downgrade a concurrent mute, disable or structural notification.
+  readonly bool desktop;
+  void Changed(object sender,AutomationPropertyChangedEventArgs e){
+   if(desktop&&e.Property==AutomationElement.IsOffscreenProperty){
+    try{wake.Set();}catch(ObjectDisposedException){}
+   }else Invalidate();
+  }
   void Invalidate(){
    System.Threading.Interlocked.Increment(ref revision);
    try{wake.Set();}catch(ObjectDisposedException){}
@@ -317,6 +337,19 @@ internal static partial class MeetingControls {
   void Add(AutomationElement e,params AutomationProperty[] properties){
    if(e==null)return;
    try{Automation.AddAutomationPropertyChangedEventHandler(e,TreeScope.Element,changed,properties);watched.Add(e);}catch{}
+  }
+  // Native Teams owns a stable primary control even while creating a
+  // floating one. Keep its change notifications across layout changes.
+  // Removing and reinstalling WebView2 handlers synchronously during a
+  // handoff stalls the reader. Both surfaces are still polled live.
+  AutomationElement subscribed;
+  internal void WatchPrimary(View primary){
+   if(primary==null||!primary.Usable)return;
+   if(subscribed!=null)try{if(Automation.Compare(subscribed,primary.microphone))return;}catch{}
+   Clear();
+   Add(primary.microphone,AutomationElement.NameProperty,AutomationElement.IsEnabledProperty,
+    AutomationElement.IsOffscreenProperty,TogglePattern.ToggleStateProperty);
+   if(watched.Count!=0)subscribed=primary.microphone;
   }
   internal void Watch(View a,View b,bool web){
    Clear();
@@ -328,6 +361,7 @@ internal static partial class MeetingControls {
    }
   }
   internal void Clear(){
+   subscribed=null;
    foreach(var e in watched)try{Automation.RemoveAutomationPropertyChangedEventHandler(e,changed);}catch{}
    watched.Clear();
    foreach(var parent in parents)try{Automation.RemoveStructureChangedEventHandler(parent,structure);}catch{}
@@ -347,6 +381,33 @@ internal static partial class MeetingControls {
      pair.Result!=ReadAction("Meet",second,""))return MicState.Unknown;
   return pair.Result;
  }
+ // Each pinned poll is one bounded batch. No task survives a completed
+ // poll, and no UIA result is reused across polls. MicWatcher still
+ // rejects the entire reply if the original deadline expires.
+ internal struct MeetControl {
+  internal readonly string label;
+  internal readonly bool valid;
+  internal MeetControl(string text,bool ok){label=text;valid=ok;}
+ }
+ internal static MicState PollMeet(string room,Func<MeetControl> microphone,Func<MeetControl> leave,
+     Func<MeetControl> tab,Func<string> address,Func<bool> scope,out bool intact){
+  intact=false;
+  if(!scope())return MicState.Unknown;
+  MeetControl first=default(MeetControl),exit=default(MeetControl),anchor=default(MeetControl);
+  string url=null;
+  // Chrome can stall unrelated accessibility providers while creating a
+  // PiP. Issue independent requests together on the MTA reader and pool.
+  // Never race them for a winning answer. All must pass, followed by a
+  // second live mic read and a final check for competing meetings.
+  System.Threading.Tasks.Parallel.Invoke(
+   ()=>{first=microphone();},()=>{exit=leave();},()=>{anchor=tab();},()=>{url=address();});
+  if(!anchor.valid||!SameCall("Meet",room,Room(anchor.label))||
+     !SameCall("Meet",room,PageKey("Meet",url)))return MicState.Unknown;
+  var second=microphone();
+  intact=scope();
+  return MainControl(intact,room,url,anchor.label,first.label,second.label,exit.label,
+   first.valid&&second.valid,exit.valid);
+ }
  internal static bool OtherWindow(bool primary,bool compact,bool meet,string title,string key){
   // A PiP for this room can be created or destroyed during a read.
   // Never query its document. Reject a competing call instead.
@@ -355,7 +416,7 @@ internal static partial class MeetingControls {
  }
  // A changed label is a wake-up hint only. The original controls, tab,
  // HTTPS origin and competing windows still have to pass the full check.
- internal sealed class MeetCadence {
+ internal sealed class MicCadence {
   MicState previous;
   int next=-1;
   internal bool WasKnown{get{return previous!=MicState.Unknown;}}
@@ -367,16 +428,38 @@ internal static partial class MeetingControls {
    previous=value;
   }
   internal int Delay(int normal){return next<0?normal:next;}
-  internal const int MutedProbeMs=12;
+  internal void Interrupted(){previous=MicState.Unknown;next=0;}
+  internal const int MutedProbeMs=10;
+  internal const int DesktopPollMs=32;
+  internal static bool Invalidated(bool desktop,int before,int after){
+   return !desktop||before!=after;
+  }
+ }
+  internal static bool Restoring(bool wasMinimized,bool minimized,bool sameWindow,
+      bool knownFloating,bool currentFloating,bool stable){
+   return wasMinimized&&!minimized&&sameWindow&&knownFloating&&currentFloating&&stable;
+  }
+ // A full tree walk checks uniqueness and object identity only. It
+ // cannot supply a mic state, substitute for a read or extend stale evidence.
+ internal static class DesktopSurvey {
+  internal const int ExpiryMs=2500;
+  internal const int RefreshMs=1100;
+  internal static bool Renew(ref long verified,long started,long now,bool sameView,bool identical){
+   if(!sameView||started<verified)return true; // retired before completion
+   if(!identical||started>now||now-verified>=ExpiryMs)return false;
+   verified=started;
+   return true;
+  }
  }
  sealed partial class Reader:IDisposable {
   readonly int pid;
   readonly bool native;
   readonly string service,process;
   readonly CacheRequest request=Properties();
-  readonly Signals signals=new Signals();
+  readonly Signals signals;
   readonly Binding binding=new Binding();
-  readonly System.Diagnostics.Stopwatch age=new System.Diagnostics.Stopwatch();
+  long fullScanAt;
+  bool RecentScan{get{return clock.ElapsedMilliseconds-fullScanAt<DesktopSurvey.ExpiryMs;}}
   string key="";
   View main,mini,visibleMeet;
   AutomationElement anchor;
@@ -384,27 +467,38 @@ internal static partial class MeetingControls {
   internal Reader(int id,string app){
    pid=id;service=app;process=Detect.Name(pid);
    native=service=="Teams"&&(process=="ms-teams"||process=="teams");
+   signals=new Signals(native);
   }
   internal long Window{get{return binding.Window;}}
   IntPtr Primary{get{return new IntPtr(Window);}}
   bool ChromeMeet{get{return service=="Meet"&&process=="chrome";}}
   readonly AutoPip pipSwitch=new AutoPip();
   readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
-  readonly MeetCadence cadence=new MeetCadence();
+  readonly MicCadence cadence=new MicCadence();
+  int readRevision;
+  long lastScanMs;
+  bool Wake(){
+   bool invalidate=MicCadence.Invalidated(native,readRevision,signals.Revision);
+   if(invalidate)cadence.Interrupted();
+   return invalidate;
+  }
   internal bool Wait(){
-   if(!ChromeMeet)return signals.Wait(120);
-   int delay=cadence.Delay(pipSwitch.Delay(clock.ElapsedMilliseconds));
+   int normal=ChromeMeet?pipSwitch.Delay(clock.ElapsedMilliseconds):native?MicCadence.DesktopPollMs:120;
+   int delay=cadence.Delay(normal);
+   // After a slow layout scan, make the next observation before another
+   // full scan. This does not change the evidence deadline.
+   if((native||ChromeMeet)&&lastScanMs>=100&&cadence.WasKnown)delay=1;
    if(delay==0)return false;
-   if(pinned==null||!cadence.ProbeMuted)return signals.Wait(delay);
-   // Poll only the already verified microphone name between full reads.
-   // Neither this probe nor the previous state can admit any samples.
+   var probe=ChromeMeet?pinned:native?(mini??main):null;
+   if(probe==null||!probe.Usable||!cadence.ProbeMuted)return signals.Wait(delay)&&Wake();
+   // Only a wake-up hint. Never use a single button to grant access.
    long until=clock.ElapsedMilliseconds+delay;
    for(;;){
     long remaining=until-clock.ElapsedMilliseconds;
     if(remaining<=0)return false;
-    if(signals.Wait((int)Math.Min(remaining,MeetCadence.MutedProbeMs)))return true;
+    if(signals.Wait((int)Math.Min(remaining,MicCadence.MutedProbeMs)))return Wake();
     if(clock.ElapsedMilliseconds>=until)return false;
-    try{if(ReadAction("Meet",pinned.microphone.Current.Name,"")!=MicState.Muted)return false;}
+    try{if(ReadAction(service,probe.microphone.Current.Name,"")!=MicState.Muted)return false;}
     catch{return false;}
    }
   }
@@ -423,6 +517,75 @@ internal static partial class MeetingControls {
    if(native)return true;
    if(v.BlankPip)return service=="Meet"&&v.ValidatePip(process,Window==0?v.key:key);
    return (v.small||Eligible(v.h))&&v.key.Length>0&&PageKey(service,Address(v.page))==v.key;
+  }
+  // Walking the entire Teams tree (calendar or call) can block the
+  // first unmute for hundreds of milliseconds. One bounded worker checks
+  // uniqueness while the reader still reads both live controls on every
+  // sample. New windows and layout changes always use the foreground path.
+  sealed class BackgroundCheck {
+   internal readonly List<IntPtr> windows;
+   internal readonly long start;
+   internal System.Threading.Tasks.Task<bool> task;
+   internal readonly View primary;
+   internal bool identical;
+   internal BackgroundCheck(List<IntPtr> list,long time,View view){windows=list;start=time;primary=view;}
+   internal bool Matches(List<IntPtr> list){return windows.Count==list.Count&&windows.TrueForAll(list.Contains);}
+  }
+  BackgroundCheck pending;
+  long verifiedAt;
+  bool Survey(BackgroundCheck check){
+   try{
+    using(var probe=new Reader(pid,service)){
+     foreach(var h in check.windows){
+      var v=probe.Discover(h,"");
+      if(v==null||v.call||v.small)return false;
+     }
+     // Read immutable element identities only, never the main reader's
+     // mutable result. A disappeared primary cannot renew a new view.
+     var p=check.primary;
+     if(p!=null)try{
+      var v=probe.Discover(p.h,"");
+      check.identical=v!=null&&v.Usable&&!v.iconic&&!v.small&&
+       Automation.Compare(p.microphone,v.microphone)&&Automation.Compare(p.leave,v.leave)&&Automation.Compare(p.page,v.page);
+     }catch{check.identical=false;}
+     return true;
+    }
+   }catch{return false;}
+  }
+  bool AuditDesktop(List<IntPtr> list){
+   long now=clock.ElapsedMilliseconds;
+   var others=list.FindAll(h=>h!=Primary&&h!=floatingLayout&&known.Contains(h)&&(mini==null||mini.h!=h)&&!Compact(h));
+   var stable=main!=null&&main.Usable&&!main.iconic&&mini==null&&main.h==Primary&&
+    list.Contains(Primary)&&!IsIconic(Primary)&&list.Count==others.Count+1?main:null;
+   if(pending!=null&&pending.task.IsCompleted){
+    var check=pending;pending=null;
+    if(check.Matches(others)){
+     if(check.task.Status!=System.Threading.Tasks.TaskStatus.RanToCompletion||!check.task.Result)return false;
+     if(others.Count>0&&!DesktopSurvey.Renew(ref verifiedAt,check.start,now,true,true))return false;
+     if(!DesktopSurvey.Renew(ref fullScanAt,check.start,now,stable!=null&&stable==check.primary,check.identical))return false;
+    }
+   }
+   if(others.Count==0)verifiedAt=now;
+   if(now-verifiedAt>=DesktopSurvey.ExpiryMs)return false;
+   if(pending==null&&(now-verifiedAt>=DesktopSurvey.RefreshMs||
+      (stable!=null&&now-fullScanAt>=DesktopSurvey.RefreshMs&&RecentScan))){
+    var check=new BackgroundCheck(others,now,stable);
+    pending=check;
+    check.task=System.Threading.Tasks.Task.Run(()=>Survey(check));
+   }
+   return true;
+  }
+  // Minimize/restore changes window geometry, not necessarily the
+  // WebView controls. Refresh both original controls before walking
+  // the entire accessibility tree. Never reuse their last state.
+  View RefreshPrimary(IntPtr h){
+   if(h!=Primary||main==null||main.h!=h||!main.Usable||Compact(h))return null;
+   var v=new View{h=h,iconic=IsIconic(h),page=main.page,microphone=main.microphone,leave=main.leave};
+   try{
+    v.Read(service,request,true);
+    if(v.Usable&&Valid(v))return v;
+   }catch(ElementNotAvailableException){}
+   return null;
   }
   View Discover(IntPtr h,string primaryRoom){
    var v=new View{h=h,small=Compact(h),iconic=IsIconic(h)};
@@ -465,7 +628,7 @@ internal static partial class MeetingControls {
    if(a.h!=b.h||!a.Usable||!b.Usable)return false;
    try{return Automation.Compare(a.microphone,b.microphone)&&Automation.Compare(a.leave,b.leave)&&Automation.Compare(a.page,b.page);}catch{return false;}
   }
-  void Forget(){known=null;main=null;mini=null;visibleMeet=null;signals.Clear();}
+  void Forget(){known=null;main=null;mini=null;visibleMeet=null;floatingLayout=IntPtr.Zero;if(!native)signals.Clear();}
   View pinned;
   static CacheRequest PinnedProperties(){
    var c=new CacheRequest{TreeScope=TreeScope.Element,AutomationElementMode=AutomationElementMode.None};
@@ -473,43 +636,64 @@ internal static partial class MeetingControls {
    c.Add(AutomationElement.IsEnabledProperty);c.Add(AutomationElement.ProcessIdProperty);
    return c;
   }
-  readonly CacheRequest pinnedProperties=PinnedProperties();
+  // Cache only the property list on each worker. Never share a mutable
+  // CacheRequest between UIA threads or keep the returned values.
+  [ThreadStatic] static CacheRequest pinRequest;
+  static CacheRequest PinRequest{get{return pinRequest??(pinRequest=PinnedProperties());}}
+  MeetControl ReadButton(AutomationElement button){
+   var info=button.GetUpdatedCache(PinRequest).Cached;
+   return new MeetControl(info.Name,info.IsEnabled&&info.ControlType==ControlType.Button&&info.ProcessId==pid);
+  }
+  MeetControl ReadTab(View view){
+   // A removed UIA element can keep answering property and ancestor
+   // queries. Require its exact runtime ID in the live child list too.
+   // Request only the matching tab. Never read neighbouring tab titles.
+   var parent=TreeWalker.RawViewWalker.GetParent(view.tab);
+   if(parent==null)return default(MeetControl);
+   var identity=new PropertyCondition(AutomationElement.RuntimeIdProperty,view.tab.GetRuntimeId());
+   AutomationElement current;
+   using(PinRequest.Activate())current=parent.FindFirst(TreeScope.Children,identity);
+   if(current==null)return default(MeetControl);
+   var info=current.Cached;
+   return new MeetControl(info.Name,info.ControlType==ControlType.TabItem&&info.ProcessId==pid&&
+    AttachedTo(view.tab,view.h));
+  }
   bool OnlyOriginal(){
    if(pinned==null||pinned.h!=Primary||!Owned(pid,Primary)||!IsWindowVisible(Primary))return false;
-   bool clear=true;
+   bool primarySeen=false,selected=false,floating=false;
    bool ok=EnumWindows(delegate(IntPtr h,IntPtr unused){
     if(!Owned(pid,h)||!IsWindowVisible(h))return true;
     string title=Title(h);
     bool meeting=Detect.Match(process,title)=="Meet";
-    if(!OtherWindow(h==Primary,meeting&&Compact(h),meeting,title,key))return true;
-    clear=false;return false;
+    bool compact=meeting&&Compact(h);
+    if(OtherWindow(h==Primary,compact,meeting,title,key))return false;
+    if(h==Primary){primarySeen=true;selected=meeting;}
+    else if(compact){
+     if(floating)return false;
+     floating=true;
+    }
+    return true;
    },IntPtr.Zero);
-   return ok&&clear;
+   // Geometry is only a scheduling hint. A PiP never substitutes for
+   // the authenticated original page or its buttons.
+   if(!ok||!primarySeen)return false;
+   pipSwitch.Observe(true,selected,clock.ElapsedMilliseconds,floating);
+   return true;
   }
   MicState Original(out bool intact){
    intact=false;
-   if(!OnlyOriginal())return MicState.Unknown;
    var v=pinned;
-   if(!SameCall("Meet",key,v.key))return MicState.Unknown;
-   // Query the live providers directly, including when Chrome has detached
-   // the document from the active window. Do not query the active page.
-   // GetUpdatedCache performs a NEW provider request for this poll only.
-   // The tab itself was verified as part of browser chrome at binding.
-   var m=v.microphone.GetUpdatedCache(pinnedProperties).Cached;
-   var l=v.leave.GetUpdatedCache(pinnedProperties).Cached;
-   var t=v.tab.GetUpdatedCache(pinnedProperties).Cached;
-   if(t.ControlType!=ControlType.TabItem||t.ProcessId!=pid||!AttachedTo(v.tab,v.h))return MicState.Unknown;
-   string first=m.Name,leave=l.Name,tab=t.Name;
-   bool enabled=m.IsEnabled&&m.ControlType==ControlType.Button&&m.ProcessId==pid;
-   bool exit=l.IsEnabled&&l.ControlType==ControlType.Button&&l.ProcessId==pid;
-   string address=Address(v.page);
-   string second=v.microphone.Current.Name;
-   intact=OnlyOriginal()&&SameCall("Meet",key,PageKey("Meet",address))&&SameCall("Meet",key,Room(tab));
-   return MainControl(intact,key,address,tab,first,second,leave,enabled,exit);
+   if(v==null||!SameCall("Meet",key,v.key))return MicState.Unknown;
+   // The original document can be detached from the selected tab. No
+   // request goes to the currently selected page or the floating window.
+   return PollMeet(key,()=>ReadButton(v.microphone),()=>ReadButton(v.leave),
+    ()=>ReadTab(v),()=>Address(v.page),OnlyOriginal,out intact);
   }
   internal MicState Read(){
-   if(!ChromeMeet)return Sample(true);
-   var state=ReadChrome();
+   readRevision=signals.Revision;
+   long start=clock.ElapsedMilliseconds;
+   var state=ChromeMeet?ReadChrome():Sample(true);
+   lastScanMs=clock.ElapsedMilliseconds-start;
    cadence.Observed(state);
    return state;
   }
@@ -534,22 +718,69 @@ internal static partial class MeetingControls {
     return result;
    }catch{pinned=null;Forget();return MicState.Unknown;}
   }
+  // If Windows removes a mini-window in the middle of a read, retry
+  // once against the new set. A changed mic, an ambiguous pair, a lost
+  // primary or a second layout change must close the interval.
+  bool Moved(List<IntPtr> windows,bool minimized){
+   if(windows==null||Window==0||!Owned(pid,Primary)||!IsWindowVisible(Primary))return false;
+   if(minimized!=IsIconic(Primary))return true;
+   var current=Windows();
+   return current.Count!=windows.Count||current.Exists(h=>!windows.Contains(h));
+  }
+  // On restore WebView2 can expose the closing floating toolbar for a
+  // few frames, then block or throw on UIA requests to that dying HWND.
+  // Limit this to an already observed transition. Check the original
+  // mic and leave controls throughout. A disagreement, lost observation
+  // or notification aborts immediately. This never grants a sample by
+  // itself: the normal window-set and control checks still run afterwards.
+  // Remember geometry only, including the short interval before the
+  // compact window has built its toolbar. It can drop WS_EX_TOPMOST
+  // before disappearing. Its handle is never evidence of mic state.
+  IntPtr floatingLayout;
+  bool RestoreReader(int before){
+   var h=floatingLayout;
+   if(main==null||known==null||h==IntPtr.Zero||!Restoring(main.iconic,IsIconic(Primary),
+      main.h==Primary,known.Contains(h),Owned(pid,h)&&IsWindowVisible(h),
+      cadence.WasKnown&&main.Usable&&(mini==null||(mini.h==h&&mini.Usable&&mini.result==main.result))))return true;
+   long until=clock.ElapsedMilliseconds+220;
+   while(IsWindowVisible(h)&&clock.ElapsedMilliseconds<until){
+    var v=RefreshPrimary(Primary);
+    if(v==null||v.iconic||v.result!=main.result||signals.Revision!=before)return false;
+    System.Threading.Thread.Sleep(6);
+   }
+   return signals.Revision==before;
+  }
+  bool LostMini(bool retry,int before,List<IntPtr> list,bool minimized){
+   if(!native||!retry||signals.Revision!=before||floatingLayout==IntPtr.Zero||IsWindowVisible(floatingLayout)||
+      main==null||!main.Usable||!cadence.WasKnown||known==null||!known.Contains(floatingLayout))return false;
+   try{return Moved(list,minimized);}catch{return false;}
+  }
   MicState Sample(bool retry){
    int before=signals.Revision;
+   bool minimized=native&&Window!=0&&IsIconic(Primary);
+   List<IntPtr> list=null;
    MicState value=MicState.Unknown;
    try{
     if(!native&&Detect.Match(process,service=="Meet"?"Google Meet":"Microsoft Teams")!=service)return value;
     if(Window!=0&&!Owned(pid,Primary)){Forget();return value;}
-    if(ChromeMeet)pipSwitch.Observe(Window!=0&&anchor!=null,Window!=0&&Eligible(Primary),clock.ElapsedMilliseconds);
+    if(ChromeMeet&&anchor==null)pipSwitch.Observe(false,false,clock.ElapsedMilliseconds);
     if(visibleMeet!=null&&!IsWindowVisible(Primary))visibleMeet=null;
-    var list=Windows();
-    bool fast=!signals.Rebuild&&known!=null&&list.Count==known.Count&&age.ElapsedMilliseconds<2500;
+    if(native&&!minimized&&!RestoreReader(before))return MicState.Unknown;
+    list=Windows();
+    if(native&&known!=null&&!AuditDesktop(list)){Forget();return MicState.Unknown;}
+    bool rediscover=!RecentScan;
+    bool fast=!signals.Rebuild&&known!=null&&list.Count==known.Count&&!rediscover;
     if(fast)foreach(var h in list)if(!known.Contains(h)){fast=false;break;}
     if(fast)foreach(var v in new[]{main,mini})if(v!=null&&(!v.Usable||v.iconic!=IsIconic(v.h)||v.small!=Compact(v.h))){fast=false;break;}
     if(fast){
      foreach(var v in new[]{main,mini})if(v!=null){
+      var first=v.result;
       v.Read(service,request,true);
-      if(!Valid(v)||!v.Usable||(v.continuation&&visibleMeet==null)){Forget();return MicState.Unknown;}
+      if(!Valid(v)||!v.Usable||(v.continuation&&visibleMeet==null)){
+       if(v==mini&&LostMini(retry,before,list,minimized))return Sample(false);
+       if(native&&retry&&v==main&&v.Usable&&v.result==first&&signals.Revision==before&&v.iconic!=IsIconic(Primary))return Sample(false);
+       Forget();return MicState.Unknown;
+      }
      }
     }else{
      View a=null,b=null;
@@ -557,8 +788,14 @@ internal static partial class MeetingControls {
      // the HTTPS page first, then require both controls to agree before binding.
      if(ChromeMeet&&Window==0&&list.Count>1)
       list=MainFirst(list);
+     // During a native handoff, recheck every call surface and any new
+     // window immediately. Do not repeatedly traverse an unchanged calendar
+     // before reading the mic. Keep the original full-scan deadline.
+     bool handoff=native&&Window!=0&&known!=null;
      foreach(var h in list){
-      var v=Discover(h,Window!=0?key:a!=null&&a.Usable?a.key:"");
+      if(handoff&&h!=Primary&&h!=floatingLayout&&known.Contains(h)&&(mini==null||mini.h!=h)&&!Compact(h))continue;
+      var v=handoff&&!rediscover?RefreshPrimary(h):null;
+      if(v==null)v=Discover(h,Window!=0?key:a!=null&&a.Usable?a.key:"");
       if(v==null){
        if(Eligible(h)){Forget();return MicState.Unknown;}
        continue;
@@ -590,8 +827,43 @@ internal static partial class MeetingControls {
      // Synchronous Chromium accessibility subscription/removal may itself
      // stall during a toolbar rebuild. Sample fresh values on a short cadence
      // instead. Never lengthen the freshness deadline to cover a slow read.
-     if(!ChromeMeet&&(!Identical(main,a)||!Identical(mini,b)))signals.Watch(a,b,!native);
-     main=a;mini=b;known=list;age.Restart();
+     if(native)signals.WatchPrimary(a);
+     else if(!ChromeMeet&&(!Identical(main,a)||!Identical(mini,b)))signals.Watch(a,b,true);
+     if(native){
+      // A WebView can move its call bar while UIA is enumerating the
+      // calendar or installing subscriptions. Re-read the live controls
+      // before publishing, and reject a different surface set.
+      foreach(var v in new[]{a,b})if(v!=null&&v.Usable){
+       var first=v.result;
+       v.Read(service,request,true);
+       if(!v.Usable||first!=v.result){Forget();return MicState.Unknown;}
+       if(!Valid(v)){
+        if(retry&&Window!=0&&signals.Revision==before&&a!=null&&a.Usable&&
+           (b==null||b.result==a.result)&&Moved(list,minimized))return Sample(false);
+        Forget();return MicState.Unknown;
+       }
+      }
+      if(Window!=0&&Moved(list,minimized)){
+       if(retry&&signals.Revision==before&&a!=null&&a.Usable&&(b==null||b.result==a.result))return Sample(false);
+       Forget();return MicState.Unknown;
+      }
+      if(Window==0){
+       var current=Windows();
+       if(current.Count!=list.Count||current.Exists(h=>!list.Contains(h))){Forget();return MicState.Unknown;}
+      }
+     }
+     if(native){
+      floatingLayout=IntPtr.Zero;
+      if(a!=null&&a.iconic){
+       foreach(var h in list)if(h!=a.h&&Compact(h)){
+        if(floatingLayout!=IntPtr.Zero){floatingLayout=IntPtr.Zero;break;}
+        floatingLayout=h;
+       }
+      }
+     }
+     main=a;mini=b;known=list;
+     if(!handoff)verifiedAt=clock.ElapsedMilliseconds;
+     if(!handoff||rediscover)fullScanAt=clock.ElapsedMilliseconds;
     }
     value=main==null?MicState.Unknown:main.result;
     if(mini!=null){
@@ -619,10 +891,14 @@ internal static partial class MeetingControls {
     // Chrome can replace its UIA provider while switching windows. A single
     // full discovery fits inside the original sample deadline. No previous
     // decision is returned. The old pair is only used for identity on minimize.
+    if(LostMini(retry,before,list,minimized))return Sample(false);
     if(retry&&ChromeMeet&&Window!=0&&Owned(pid,Primary)&&IsWindowVisible(Primary)&&Eligible(Primary)){
      main=null;mini=null;known=null;
      return Sample(false);
     }
+    Forget();return MicState.Unknown;
+   }catch(Exception e)when(e is COMException||e is InvalidOperationException){
+    if(LostMini(retry,before,list,minimized))return Sample(false);
     Forget();return MicState.Unknown;
    }catch{Forget();return MicState.Unknown;}
   }

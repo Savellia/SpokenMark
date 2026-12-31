@@ -33,6 +33,19 @@ static class Speech {
  }
  internal enum Budget { Wait,Normal,Economy }
  static bool economy;
+ static bool gpuRoom;
+ // Reserve additional headroom before starting an encoder. Once loaded, its
+ // memory is already reflected in the warm-worker budget.
+ internal static bool GpuRoom(ulong free,ulong commit){return free>=6144&&commit>=7168;}
+ internal static bool DiskRoom(long available){return available>=4096L*1024*1024;}
+ static void YieldForPressure(){
+  if(local!=null&&device=="GPU")failedGpu=true;
+  Release();
+ }
+ internal static string SelectDevice(string mode,bool available,bool reduced,bool gpuReady,bool gpuFailed,bool nativeFailed){
+  if(!available||nativeFailed||mode=="Référence")return "Référence";
+  return reduced||!gpuReady||gpuFailed||mode=="CPU"?"native":"GPU";
+ }
  static readonly HashSet<string> deferred=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
  internal static Budget Plan(ulong physical,ulong free,ulong commit,bool warm,bool reduced,bool recording){
   if(warm){
@@ -55,6 +68,7 @@ static class Speech {
  static Budget Room(bool warm,bool live){
   var m=new MemoryInfo{size=(uint)Marshal.SizeOf(typeof(MemoryInfo))};
   if(!GlobalMemoryStatusEx(ref m))return Budget.Wait;
+  if(!warm)gpuRoom=GpuRoom(m.free>>20,m.available>>20);
   var plan=Plan(m.physical>>20,m.free>>20,m.available>>20,warm,economy,live);
   return plan==Budget.Economy&&Recording()?Budget.Wait:plan;
  }
@@ -68,7 +82,7 @@ static class Speech {
   }
   // Yield the reader, audio handle and decoder. Never hold the entire queue
   // behind an in-place wait in the middle of a WAV file.
-  Release();
+  YieldForPressure();
   deferred.Add(dir);pauseRequested=true;
   SetState(PathIn(dir,"etat.txt"),"Mémoire faible • reprise automatique");
   return false;
@@ -102,12 +116,32 @@ static class Speech {
  }
  public static void Resume(){
   Directory.CreateDirectory(Root);
-  foreach(var d in Directory.GetDirectories(Root))if(File.Exists(PathIn(d,"pending"))&&!File.Exists(PathIn(d,"pause"))){Start();break;}
+  foreach(var d in Directory.GetDirectories(Root))if(File.Exists(PathIn(d,"pending"))&&(!Paused(d)||MeetingVault.Protected(d))){Start();break;}
  }
  public static bool Live(string d){return AudioFiles.Busy(PathIn(d,"capture.lock"))||AudioFiles.Busy(PathIn(d,"mix.wav"))||AudioFiles.Busy(PathIn(d,"secours.wav"));}
  static bool Paused(string d){return File.Exists(PathIn(d,"pause"));}
  static void Release(){lastDecode.Reset();if(local!=null){local.Dispose();local=null;}}
+ // Called exclusively by the queue owner after capture has released its lock.
+ // Pausing speech recognition must not postpone protection of a closed recording.
+ internal static void PrepareClosed(string d){
+  if(Live(d)||!MeetingVault.Protected(d)||!MeetingVault.PlainItem(d)||!MeetingVault.PlainItem(Root))return;
+  foreach(string p in Directory.EnumerateFiles(d)){
+   string name=Path.GetFileName(p);
+   if(!MeetingVault.PlainItem(p))throw new IOException();
+   // Only recomputable decoder/encoder scratch files. A recording is never scratch.
+   if(Regex.IsMatch(name,@"\A(?:(?:participants|micro|secours)(?:\.[0-9a-f]{32})?\.auto2?\.srt\.\d+(?:\.wav|\.writing\.srt)|\.lecture-[0-9a-f]{32}\.wav|(?:micro|mix|participants)\.flac\.tmp-[0-9a-f]{32})\z"))
+    File.Delete(p);
+  }
+  if(File.Exists(PathIn(d,"capture.flac.tmp"))){
+   SetState(PathIn(d,"etat.txt"),"Vérification FLAC");
+   try{AudioFiles.Archive(d);}catch{ /* Keep and protect WAV if compression failed. */ }
+  }
+  SetState(PathIn(d,"etat.txt"),"Chiffrement local");
+  foreach(string p in Directory.EnumerateFiles(d))
+   if(MeetingVault.Content(Path.GetFileName(p))&&!MeetingVault.Encrypted(p))MeetingVault.ProtectFile(p);
+ }
  public static void Worker(){
+  var protectedFolders=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   using(var mutex=new Mutex(false,"Local\\SpokenMarkWhisper")){
    try{if(!mutex.WaitOne(5000))return;}catch(AbandonedMutexException){}
    try{
@@ -115,10 +149,11 @@ static class Speech {
      bool more=false,waitForAudio=false,waitForMemory=false;
      foreach(var d in Directory.GetDirectories(Root)){
       string flag=PathIn(d,"pending"),state=PathIn(d,"etat.txt");
-      if(!File.Exists(flag)||Paused(d))continue;
+      if(!File.Exists(flag))continue;
       if((File.GetAttributes(d)&FileAttributes.ReparsePoint)!=0)continue;
       try{
        bool live=Live(d);
+     if(Paused(d)&&(live||protectedFolders.Contains(d)||!MeetingVault.Protected(d)))continue;
        if(live&&!File.Exists(PathIn(d,"capture.lock"))){more=waitForAudio=true;continue;}
        if(live&&File.Exists(PathIn(d,"apres")))continue;
        waitForAudio|=live;
@@ -128,7 +163,9 @@ static class Speech {
         File.Delete(PathIn(d,"capture.lock"));
        }
        if(!live&&AudioFiles.Mix(d)==null)throw new IOException("Fichier audio manquant");
-       if(deferred.Contains(d)&&!Ready(d,live)){waitForMemory=true;continue;}
+       if(!live&&protectedFolders.Add(d))PrepareClosed(d);
+     if(Paused(d))continue;
+     if(deferred.Contains(d)&&!Ready(d,live)){waitForMemory=true;continue;}
        ProcessAudio(d,live);
        waitForMemory|=deferred.Contains(d);
        if(pauseRequested||Paused(d)){Release();continue;}
@@ -137,7 +174,8 @@ static class Speech {
        string result="Transcription terminée";
        if(File.Exists(PathIn(d,"capture.flac.tmp"))){
         Save(state,"Vérification FLAC");
-        try{AudioFiles.Archive(d);}catch(Exception ex){result+=" • WAV conservé • "+ex.Message;}
+        if(MeetingVault.Protected(d))result+=" • WAV conservé";
+      else try{AudioFiles.Archive(d);}catch(Exception ex){result+=" • WAV conservé • "+ex.Message;}
        }
        if(MeetingVault.Protected(d)){Save(state,"Chiffrement local");MeetingVault.Finish(d);}
        Save(state,result);File.Delete(flag);
@@ -150,7 +188,8 @@ static class Speech {
       }
      }
      if(!more)return;
-     if(local!=null&&(lastDecode.Elapsed.TotalSeconds>=35||Room(true,waitForAudio)==Budget.Wait))Release();
+     if(local!=null&&Room(true,waitForAudio)==Budget.Wait)YieldForPressure();
+    else if(local!=null&&lastDecode.Elapsed.TotalSeconds>=35)Release();
      if(waitForAudio||waitForMemory)Thread.Sleep(waitForAudio?3200:5000);
     }
    }finally{Release();mutex.ReleaseMutex();}
@@ -166,13 +205,20 @@ static class Speech {
  static Preview liveState;
  static string Stamp(TimeSpan t){return t.ToString(@"hh\:mm\:ss\,fff");}
  static string Q(string path){return "\""+path+"\"";}
+ // The optional native helper is compiled for AVX2. Older PCs use the
+ // original multi-architecture CPU build without launching that helper.
+ [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
+ internal static bool Accelerated(){
+  return Environment.Is64BitProcess&&IsProcessorFeaturePresent(40)&&
+    File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Whisper","Fast","spokenmark-engine.exe"));
+ }
  static void Mode(bool live){
   string mode=Config;
-  bool available=File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Whisper","Fast","spokenmark-engine.exe"));
+  bool available=Speech.Accelerated();
 #if TEST
   available=true;
 #endif
-  string newDev=!available||failedNative||mode=="Référence"?"Référence":economy||failedGpu||mode=="CPU"?"native":"GPU";
+  string newDev=SelectDevice(mode,available,economy,gpuRoom&&!live&&!Recording(),failedGpu,failedNative);
   int newJobs=economy?2:live?3:5;
   if(device!=newDev||jobs!=newJobs){Release();device=newDev;jobs=newJobs;}
  }
@@ -286,14 +332,12 @@ static class Speech {
   var lines=live?liveState.lines:new List<Line>();int tracks=0;
   foreach(string track in new[]{"participants","secours","micro"}){
    string prefix=PathIn(d,track),wav=prefix+".wav",who=track=="micro"?"Moi":"Participants";
-   bool temporary=false;
-   if(!File.Exists(wav)&&File.Exists(prefix+".flac")){wav=AudioFiles.Unpack(prefix+".flac");temporary=true;}
+   if(!File.Exists(wav)&&File.Exists(prefix+".flac"))wav=prefix+".flac";
    if(!File.Exists(wav))continue;
    tracks++;int decoded=0;
-   try{
-    using(var stream=MeetingVault.Open(wav))
-    using(var r=new WaveFileReader(stream)){
-     if(r.WaveFormat.SampleRate!=16000||r.WaveFormat.Channels!=1||r.WaveFormat.BitsPerSample!=16)throw new Exception("Format de piste non pris en charge.");
+   using(var stream=MeetingVault.Open(wav))
+   using(WaveStream r=wav.EndsWith(".flac")?(WaveStream)new FlacWaveStream(stream):new WaveFileReader(stream)){
+    if(r.WaveFormat.SampleRate!=16000||r.WaveFormat.Channels!=1||r.WaveFormat.BitsPerSample!=16)throw new Exception("Format de piste non pris en charge.");
      var data=windowBuffer??(windowBuffer=new byte[32000*27]);long length=r.Length;
      long cursor;
      if(live&&liveState.cursor.TryGetValue(track,out cursor)){
@@ -327,7 +371,10 @@ static class Speech {
         AddLines(new List<Line>(),text,who,at,offset,rescue,track);
         if(MeetingVault.Protected(d)){MeetingVault.WriteText(cache,text,false);File.Delete(draft+".srt");}
         else File.Move(draft+".srt",cache);
-       }finally{if(File.Exists(audio))File.Delete(audio);}
+       }finally{
+       try{if(File.Exists(audio))File.Delete(audio);}
+       finally{if(File.Exists(draft+".srt"))File.Delete(draft+".srt");}
+      }
        decoded++;spent+=AwakeSeconds()-started;coverage+=n;
        AddLines(lines,MeetingVault.ReadText(cache),who,at,offset,rescue,track);
        if(!live)Publish(d,note,new List<Line>(lines),false);
@@ -336,7 +383,6 @@ static class Speech {
      }
      if(!sound&&!live&&!(rescue&&track=="participants"))note+=who+" • piste sans signal significatif.\r\n";
     }
-   }finally{if(temporary)File.Delete(wav);}
   }
   if(tracks==0&&!live)throw new IOException("Aucune piste exploitable");
   if(live&&lines.Count==liveState.published)return;

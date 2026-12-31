@@ -22,6 +22,14 @@ sealed class LocalEngine: IDisposable {
     WorkingDirectory=Path.GetDirectoryName(bin),UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
    };
    psi.EnvironmentVariables["ECHO_STREAM"]="1";
+   // An installed MSIX is read-only. Never put device caches next to bundled weights.
+   if(device=="GPU"){
+    var cache=Path.Combine(Path.GetDirectoryName(Speech.Root),"OpenVINO",typeof(LocalEngine).Assembly.GetName().Version.ToString());
+    if(!Speech.DiskRoom(new DriveInfo(Path.GetPathRoot(cache)).AvailableFreeSpace))throw new IOException("Cache GPU");
+    Directory.CreateDirectory(cache);
+    psi.EnvironmentVariables["SPOKENMARK_OV_CACHE"]=cache;
+   }
+   psi.EnvironmentVariables["OPENVINO_TELEMETRY_OPTOUT"]="1";
    proc=Process.Start(psi);
    try{proc.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
    proc.OutputDataReceived+=delegate{};proc.BeginOutputReadLine();

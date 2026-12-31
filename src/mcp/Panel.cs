@@ -104,7 +104,7 @@ class Client:IDisposable {
   writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
   reader=new StreamReader(proc.StandardOutput.BaseStream,Encoding.UTF8);
   try{
-   Rpc("initialize",new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="SpokenMark Windows",version="0.4.6"}});
+   Rpc("initialize",new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="SpokenMark Windows",version="0.4.9"}});
    writer.WriteLine(Json.Write(new{jsonrpc="2.0",method="notifications/initialized"}));
   }catch{Dispose();throw;}
  }
@@ -401,6 +401,17 @@ class Access:Window {
   if(!Meeting.Normal(Meeting.Root)||!Meeting.Normal(Path.GetDirectoryName(path))||!Meeting.Normal(path)||
      new FileInfo(path).Length>128||!new[]{marker,"EchoLocal MCP • exclusion locale"}.Contains(File.ReadAllText(path)))throw new IOException();
  }
+ internal static bool Exclude(Meeting m){
+  if(m==null||!Meeting.Normal(m.dir)||!Meeting.Normal(Meeting.Root))throw new IOException();
+  string path=Path.Combine(m.dir,".mcp-ignore");
+  if(File.Exists(path))CheckOwned(path);
+  else{
+   using(var stream=File.Open(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+   using(var writer=new StreamWriter(stream))writer.Write(marker);
+  }
+  CheckOwned(path);
+  return IndexFiles.Drop(m.id);
+ }
  public Access(){
   Text=Lang.T("SpokenMark   ·   Accès MCP","SpokenMark   ·   MCP access");ClientSize=new Size(640,462);
   Ui.Mark(this,20,14,32);
@@ -428,10 +439,7 @@ class Access:Window {
      string path=Path.Combine(m.dir,".mcp-ignore");
      if(!check){reopen.Add(path);continue;}
      try{
-      if(!Meeting.Normal(m.dir)||!Meeting.Normal(Meeting.Root))throw new IOException();
-      using(var stream=File.Open(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-      using(var writer=new StreamWriter(stream))writer.Write(marker);
-      if(!IndexFiles.Drop(m.id))cleared=false;
+      if(!Exclude(m))cleared=false;
      }catch{failed++;}
     }
     // Never reopen access if another requested privacy operation is blocked.

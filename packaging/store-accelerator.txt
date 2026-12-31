@@ -1,0 +1,15 @@
+Whisper/Fast/LICENSE-whisper.txt
+Whisper/Fast/OpenVINO-licenses/OpenVINO.txt
+Whisper/Fast/OpenVINO-licenses/onednn_third-party-programs.txt
+Whisper/Fast/OpenVINO-licenses/onetbb_third-party-programs.txt
+Whisper/Fast/OpenVINO-licenses/runtime-third-party-programs.txt
+Whisper/Fast/openvino.dll
+Whisper/Fast/openvino_intel_cpu_plugin.dll
+Whisper/Fast/openvino_intel_gpu_plugin.dll
+Whisper/Fast/openvino_ir_frontend.dll
+Whisper/Fast/spokenmark-engine.exe
+Whisper/Fast/tbb12.dll
+Whisper/Fast/tbbbind_2_5.dll
+Whisper/Fast/tbbmalloc.dll
+Whisper/ggml-large-v3-turbo-encoder-openvino.bin
+Whisper/ggml-large-v3-turbo-encoder-openvino.xml

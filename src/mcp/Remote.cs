@@ -290,8 +290,14 @@ class RemoteWindow:Window {
 #endif
   if(!Ui.Confirm(this,Lang.T("Partager aussi les futures réunions ?","Share future meetings too?"),
     (String.IsNullOrEmpty(prefs.labels)?"":prefs.labels+"\n\n")+
-    Lang.T("Les services autorisés pourront lire toutes tes transcriptions terminées, actuelles et futures, même les réunions décochées ici. Seules les exclusions MCP resteront privées. Le partage reprendra au démarrage.",
-           "Authorized services will be able to read all completed transcripts, including future meetings and unchecked items. Only MCP exclusions stay private. Sharing will resume at startup."),Lang.T("Activer","Enable")))return;
+    Lang.T("Avec l’accord des participants, autorise la lecture des textes cochés et futurs via Cloudflare, même après redémarrage. Les réunions décochées seront exclues de la recherche et de tout MCP. Retrait dans Accès MCP.",
+   "With participants’ permission, allow access to checked and future transcripts via Cloudflare, including after restart. Unchecked meetings will be excluded from search and all MCP access. Withdraw in MCP access."),Lang.T("Activer","Enable")))return;
+  try{
+   foreach(string id in uncheckedHere)if(!Access.Exclude(Meeting.Get(id,true)))throw new IOException();
+  }catch{
+   status.Text=Lang.T("Partage désactivé. Vérifie les exclusions MCP.","Sharing remains off. Check MCP exclusions.");
+   return;
+  }
   prefs.autoAll=true;
   try{prefs.Save();}catch{prefs.autoAll=false;status.Text=Lang.T("Activation impossible. Vérifie ton profil Windows.","Could not enable sharing. Check your Windows profile.");return;}
   uncheckedHere.Clear();LoadMeetings();Start();
@@ -354,7 +360,7 @@ class RemoteWindow:Window {
   automatic.Checked=Continuous;automatic.Enabled=prefs.Fixed&&(editing||Continuous);
   subtitle.Width=automatic.Left-subtitle.Left-4;
   subtitle.Text=Continuous?Lang.T("Lecture seule   ·   Toutes les transcriptions terminées","Read only   ·   All completed transcripts"):Lang.T("Lecture seule   ·   Session manuelle d’une heure","Read only   ·   Manual one-hour session");
-  privacy.Text=Continuous?Lang.T("Les services autorisés peuvent lire les transcriptions actuelles et futures via Cloudflare, sauf exclusions MCP. Arrêter le partage désactive la reprise automatique.","Authorized services can read current and future transcripts through Cloudflare, except MCP exclusions. Stop sharing also disables automatic restart."):prefs.Fixed?Lang.T("Le mode automatique inclut les transcriptions actuelles et futures, sauf exclusions MCP. Les textes consultés quittent le PC. Audio et notes restent privés.","Automatic mode includes current and future transcripts except MCP exclusions. Requested text leaves this PC. Audio and notes stay private."):Lang.T("Les services autorisés pourront lire les textes cochés via Cloudflare. Audio et notes restent sur ce PC. La croix masque la fenêtre et laisse le partage actif.","Authorized services can read checked transcripts through Cloudflare. Audio and notes stay local. Closing this window keeps sharing active.");
+  privacy.Text=Continuous?Lang.T("Les services autorisés peuvent lire les transcriptions actuelles et futures via Cloudflare, sauf exclusions MCP. Arrêter le partage désactive la reprise automatique.","Authorized services can read current and future transcripts through Cloudflare, except MCP exclusions. Stop sharing also disables automatic restart."):prefs.Fixed?Lang.T("En mode automatique, décocher exclut aussi de la recherche et du MCP local. Les textes cochés et futurs sont accessibles via Cloudflare. Audio et notes restent privés.","In automatic mode, unchecked meetings are also excluded from search and local MCP. Checked and future transcripts can be read via Cloudflare. Audio and notes stay private."):Lang.T("Les services autorisés pourront lire les textes cochés via Cloudflare. Audio et notes restent sur ce PC. La croix masque la fenêtre et laisse le partage actif.","Authorized services can read checked transcripts through Cloudflare. Audio and notes stay local. Closing this window keeps sharing active.");
   hideShare.Visible=active;
   double scale=ClientSize.Width/762.0;
   start.SetBounds((int)Math.Round((active?538:497)*scale),hideShare.Top,(int)Math.Round((active?200:241)*scale),hideShare.Height);
@@ -560,7 +566,14 @@ class RemoteWindow:Window {
  }
 
 
- void Toggle(){if(installer!=null)CancelSetup();else if(node!=null||Continuous)UserStop();else Start();}
+ void Toggle(){if(installer!=null)CancelSetup();else if(node!=null||Continuous)UserStop();else{
+#if !TEST
+   if(!Ui.Confirm(this,Lang.T("Partager pendant une heure ?","Share for one hour?"),
+    Lang.T("Confirme l’accord des participants. Les textes cochés seront accessibles aux services autorisés via Cloudflare. Arrêter coupe l’accès sans effacer les copies déjà transmises.",
+     "Confirm participants agree. Authorized services can read checked transcripts via Cloudflare. Stopping revokes access but cannot erase copies already sent."),Lang.T("Partager","Share")))return;
+#endif
+   Start();
+  }}
  void Start(){
   if(ending||installer!=null||node!=null||!Continuous&&(selection.CheckedItems.Count==0||selection.CheckedItems.Count>256))return;
   retryAt=DateTime.MaxValue;launched=DateTime.UtcNow;
@@ -725,7 +738,14 @@ class RemoteWindow:Window {
   using(var a=new RemoteWindow(null)){
    if(a.Continuous||a.ArmBackground())throw new Exception("Unexpected automatic default");
    a.testing=true;a.StartPosition=FormStartPosition.Manual;a.Location=new Point(-4000,-4000);a.Show();
+   a.uncheckedHere.Add("invalid-id");
+   a.EnableAutomatic();
+   if(a.Continuous||SharePrefs.Read().Automatic||a.node!=null)throw new Exception("Unsafe activation");
+   a.uncheckedHere.Clear();
+   var hidden=a.choices[0];
+   a.selection.SetItemChecked(0,false);
    a.EnableAutomatic();await a.WaitForAuto();
+   if(!hidden.Blocked()||Meeting.Get(hidden.id)!=null||a.choices.Count!=1)throw new Exception("Exclusion lost");
    if(!SharePrefs.Read().Automatic||a.selection.Enabled||a.clear.Text!=Lang.T("Accès MCP","MCP access"))throw new Exception("Auto policy");
    using(var b=new Bitmap(a.Width,a.Height)){a.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));b.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"continuous.png"));}
    int original=a.node.Id;a.Close();
@@ -736,6 +756,7 @@ class RemoteWindow:Window {
   using(var b=new RemoteWindow(null)){
    b.testing=true;b.StartPosition=FormStartPosition.Manual;b.Location=new Point(-4000,-4000);
    if(!b.ArmBackground())throw new Exception("Auto launch missing");
+   if(b.choices.Count!=1)throw new Exception("Exclusion lost on restart");
    int flashes=0;b.VisibleChanged+=delegate{if(b.Visible)flashes++;};
    b.Show();await b.WaitForAuto();
    int id=b.node.Id;b.node.StandardInput.Close();
@@ -863,7 +884,9 @@ class RemoteWindow:Window {
    Revoke();if(SharePrefs.Read().saved!=""||SharePrefs.Read().origin!=testOrigin)throw new Exception("Unpair");
    ToggleAll();if(selection.CheckedItems.Count!=0||start.Enabled)throw new Exception("Clear selection");
    foreach(string reason in new[]{"tray","button","expire","disconnect","duringStart"})await TestStop(reason);
-   await TestAutomatic();
+   var excluded=choices[0];
+   try{await TestAutomatic();}
+   finally{string tag=Path.Combine(excluded.dir,".mcp-ignore");if(File.Exists(tag)&&File.ReadAllText(tag)=="SpokenMark MCP • exclusion locale")File.Delete(tag);}
    File.WriteAllText(Path.Combine(path,"share-test.txt"),"OK "+(online?"HTTPS":"isolated"));
   }catch(Exception e){File.WriteAllText(Path.Combine(path,"share-test.txt"),"FAIL "+e.GetType().Name+" "+(e is System.Net.WebException?"Network":e.Message));}
   finally{EndShare();}

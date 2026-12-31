@@ -134,10 +134,17 @@ internal static class MeetingVault {
  internal static bool Content(string n){
   return Regex.IsMatch(n,@"\A(?:(?:transcript\.(?:srt|txt|words)|brouillon\.txt)(?:\.saving)?|mcp-note-[a-f0-9]{32}\.json|(?:mix|participants|micro|secours|mix-reconstitue)\.(?:wav|flac)|(?:participants|micro|secours)(?:\.[a-f0-9]{32})?\.auto2?\.srt\.\d+(?:\.writing)?\.(?:wav|srt)|sortie\.txt)\z");
  }
+ // The final path can fit within MAX_PATH while an appended temporary name does not.
+ // Keep replacement atomic and preserve the final path used for data protection.
+ static string StagingPath(string path,string suffix){
+  string tmp="."+Guid.NewGuid().ToString("N")+suffix;
+  string full=Path.GetFullPath(path);
+  return full.Length+tmp.Length<260?full+tmp:Path.Combine(Path.GetDirectoryName(full),tmp);
+ }
  internal static void WriteText(string path,string text,bool replace){
   bool protect=Protected(Path.GetDirectoryName(path))&&Content(Path.GetFileName(path));
   byte[] bytes=Encoding.UTF8.GetBytes(text);
-  string staging=path+"."+Guid.NewGuid().ToString("N")+".saving";
+  string staging=StagingPath(path,".saving");
   try{
    using(var output=new FileStream(staging,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
     if(protect){using(var input=new MemoryStream(bytes,false))Seal(input,output,path);}
@@ -152,7 +159,7 @@ internal static class MeetingVault {
  }
  internal static void ProtectFile(string path){
   if(!PlainItem(path))throw Invalid();
-  string staging=path+"."+Guid.NewGuid().ToString("N")+".protected";
+  string staging=StagingPath(path,".protected");
   try{
    using(var input=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
     if(Header(input)){

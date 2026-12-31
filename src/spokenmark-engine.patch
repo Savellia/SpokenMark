@@ -16,7 +16,7 @@
  
          // Produce a compiled-model object, given the device ("CPU", "GPU", etc.)
 -        auto compiledModel = core.compile_model(model, device);
-+        auto compiledModel = core.compile_model(model, device, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY), ov::hint::inference_precision(std::string(device)=="CPU" ? ov::element::f32 : ov::element::f16));
++        auto compiledModel = core.compile_model(model, device, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY), ov::hint::inference_precision(ov::element::f32));
  
          // From the compiled model object, create an infer request. This is the thing that we
          //  we will use later on to trigger inference execution.
@@ -76,7 +76,7 @@
  
 +    // Load before planning the graphs so the native encoder workspace is omitted too.
 +    if (ctx->params.echo_openvino_device &&
-+            whisper_ctx_init_openvino_encoder_with_state(ctx, state, nullptr, ctx->params.echo_openvino_device, nullptr) != 0) {
++            whisper_ctx_init_openvino_encoder_with_state(ctx, state, nullptr, ctx->params.echo_openvino_device, std::getenv("SPOKENMARK_OV_CACHE")) != 0) {
 +        whisper_free_state(state);
 +        return nullptr;
 +    }

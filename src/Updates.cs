@@ -244,6 +244,15 @@ internal sealed class AboutWindow:SpokenForm {
   Ui.Text(card,Lang.T("Manifst.net soutient SpokenMark et apporte son expertise en gestion de projet.",
     "Manifst.net supports SpokenMark with its project management expertise."),20,83,474,56,10.5f);
   Ui.Text(this,Lang.T("Code original sous licence MIT","Original code licensed under MIT"),30,325,363,39,10);
+  var report=Ui.Action(this,Lang.T("Signaler une erreur","Report a problem"),26,322,237,42,delegate{
+   if(!Ui.Confirm(this,Lang.T("Ouvrir GitHub ?","Open GitHub?"),
+    Lang.T("Les signalements sont publics. Décris le problème avec un exemple inventé. Aucun nom, extrait réel, journal, lien privé ou enregistrement. Pour un échange confidentiel, demande un canal privé.",
+     "Reports are public. Use a fictional example. Never include personal details, real excerpts, logs, private links or recordings. Request a private channel for sensitive issues."),Lang.T("Ouvrir","Open")))return;
+   const string url="https://github.com/Savellia/SpokenMark/issues/new";
+   try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+   catch{Ui.Alert(this,url,"SpokenMark");}
+  });
+  report.Name="ReportProblem";report.AccessibleDescription=Lang.T("Ouvre GitHub après confirmation","Opens GitHub after confirmation");
   var close=Ui.Action(this,Lang.T("Fermer","Close"),416,322,130,42,null,true);
   close.DialogResult=DialogResult.OK;AcceptButton=CancelButton=close;ActiveControl=close;
  }

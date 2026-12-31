@@ -39,6 +39,20 @@ def run(*a,here=None):
 def ps(name,*params):run('pwsh.exe','-NoProfile','-NonInteractive','-File',name,*params)
 def unzip(name,where):
     with zipfile.ZipFile(get(name)) as z:z.extractall(where)
+def check_native_paths(payload, directory):
+    lower=payload.lower()
+    for path in (str(directory.resolve()),str(Path.home()),os.sep+'Users'+os.sep):
+        for variant in (path,path.replace('\\','/'),path.replace('/','\\')):
+            for encoding in ('utf8','utf-16le'):
+                require(variant.encode(encoding).lower() not in lower,'Private path in native helper')
+
+def release_profile(sources, files, accelerated):
+    expected=sources['packaging/portable-files.txt'].decode('ascii').splitlines()
+    if accelerated:
+        expected+=sources['packaging/store-accelerator.txt'].decode('ascii').splitlines()
+    require(sorted(files)==sorted(expected),'Unexpected release payload')
+    return 'store-accelerated.sha256' if accelerated else 'release.sha256'
+
 def acceleration(sources):
     require(sys.version_info[:2]==(3,12),'Use x64 CPython 3.12')
     unzip('whisper-src.zip',work/'src')
@@ -48,7 +62,16 @@ def acceleration(sources):
                    cwd=src,check=True,env={**os.environ,'GIT_CEILING_DIRECTORIES':str(src.parent)})
     run(sys.executable,'-m','pip','--disable-pip-version-check','install','--only-binary=:all:','--no-deps','--require-hashes','--no-compile','--target',work/'accel','--find-links',cache,
         *(['--no-index'] if args.offline else []),'-r',repo/'scripts/accelerator.txt')
+    # Only the staged diagnostic labels change. MSVC expands __FILE__ to
+    # absolute paths for both the application and third-party headers.
+    for header,label,count in [(src/'ggml/include/ggml.h','ggml',1),
+                               (src/'src/whisper.cpp','whisper.cpp',1),
+                               (work/'accel/openvino/include/openvino/core/except.hpp','OpenVINO',4)]:
+        data=header.read_bytes()
+        require(data.count(b'__FILE__')==count,'Review native diagnostics before building')
+        header.write_bytes(data.replace(b'__FILE__',b'"'+label.encode('ascii')+b'"'))
     ps('work/native.ps1')
+    check_native_paths((output/'Whisper/Fast/spokenmark-engine.exe').read_bytes(),work)
     os.environ['PYTHONPATH']=str(work/'accel')
     os.environ['OPENVINO_TELEMETRY_OPTOUT']='1'
     run(sys.executable,work/'encode.py')
@@ -132,24 +155,23 @@ def build():
     inventory = {p.relative_to(output).as_posix():digest(p)
                  for p in sorted(output.rglob('*')) if p.is_file()}
     if args.release:
-        expected=sources['packaging/portable-files.txt'].decode('ascii').splitlines()
-        require(sorted(inventory)==expected,'Unexpected release payload')
+        marker=release_profile(sources,inventory,args.accelerated)
         require(source_files(repo)==sources,'Source changed during build')
-        (root/'release.sha256').write_text(digest(repo/'scripts/public-files.txt'),encoding='ascii')
+        (root/marker).write_text(digest(repo/'scripts/public-files.txt'),encoding='ascii')
     (root/'inventory.json').write_text(json.dumps(inventory,indent=2),encoding='utf8')
     print('Build complete:',output)
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--cache',type=Path,default=repo/'.cache')
     parser.add_argument('--build-dir',type=Path,default=repo/'build')
-    parser.add_argument('--release',action='store_true',help='Require reviewed sources and a standard distribution')
+    parser.add_argument('--release',action='store_true',help='Require reviewed sources and a complete standard or Store payload')
     parser.add_argument('--offline',action='store_true')
     parser.add_argument('--tests',action='store_true')
     parser.add_argument('--test-only',action='store_true',help='Omit the speech engine and large weights')
     parser.add_argument('--accelerated',action='store_true')
     args=parser.parse_args()
     require(not(args.accelerated and args.test_only),'Select either --accelerated or --test-only')
-    require(not args.release or not(args.accelerated or args.test_only),'Release packages require the standard full build')
+    require(not(args.release and args.test_only),'Release packages require the full build')
     root=args.build_dir.resolve();cache=args.cache.resolve()
     work=root/'work';output=root/'outputs'
     build()

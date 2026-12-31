@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import signing
+import build
 
 class Distribution(unittest.TestCase):
     def test_artifacts_match_project_binaries(self):
@@ -56,6 +57,25 @@ class Distribution(unittest.TestCase):
         tree = ET.parse(ROOT/'packaging/AppxManifest.xml')
         self.assertEqual({'en-US','fr-FR'},{e.get('Language') for e in tree.findall('.//{*}Resource')})
         self.assertEqual(tree.find('.//{*}PackageDependency').get('Name'),'Microsoft.VCLibs.140.00.UWPDesktop')
+
+    def test_store_acceleration_is_explicit(self):
+        names=['packaging/portable-files.txt','packaging/store-accelerator.txt']
+        inputs={n:(ROOT/n).read_bytes() for n in names}
+        base,extra=[inputs[n].decode('ascii').splitlines() for n in names]
+        self.assertIn('Whisper/Fast/spokenmark-engine.exe',extra)
+        self.assertIn('Whisper/whisper-cli.exe',base)
+        self.assertEqual(build.release_profile(inputs,base,False),'release.sha256')
+        self.assertEqual(build.release_profile(inputs,base+extra,True),'store-accelerated.sha256')
+        for files,acc in [(base+extra,False),(base,True),(base+extra[:-1],True),(base+extra+['cache.blob'],True)]:
+            with self.assertRaises(RuntimeError):
+                build.release_profile(inputs,files,acc)
+
+    def test_native_path_guard(self):
+        build.check_native_paths(b'ggml whisper.cpp OpenVINO',ROOT)
+        for path in (str(ROOT.resolve()),str(Path.home()),'/'+'Users'+'/example/build','\\'+'Users'+'\\example\\build'):
+            for encoding in ('utf8','utf-16le'):
+                with self.assertRaises(RuntimeError):
+                    build.check_native_paths(path.encode(encoding),ROOT)
 
     def test_binary_boundaries(self):
         for magic, off in [(0x10b,128),(0x20b,144)]:

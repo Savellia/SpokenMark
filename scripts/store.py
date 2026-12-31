@@ -15,6 +15,11 @@ def sha(path):
 
 def verify(package, build, assigned=None):
     expected = json.loads((build/'inventory.json').read_text('utf8'))
+    allowed=set((ROOT/'packaging/portable-files.txt').read_text('ascii').splitlines())
+    if (build/'store-accelerated.sha256').is_file():
+        require(not (build/'release.sha256').exists(),'Conflicting Store profiles')
+        allowed.update((ROOT/'packaging/store-accelerator.txt').read_text('ascii').splitlines())
+    require(set(expected)==allowed,'Unreviewed Store files')
     del expected['SpokenMark-Install.exe']
     expected['SpokenMark-Startup.exe'] = sha(build/'SpokenMark-Startup.exe')
     for n in (44,50,150):
@@ -46,6 +51,10 @@ def verify(package, build, assigned=None):
         require(xml.find('.//{*}Application').get('Executable') == 'SpokenMark.exe' and
                 xml.find('.//{*}Extension').get('Executable') == 'SpokenMark-Startup.exe',
                 'Unexpected startup configuration')
+        aliases = xml.findall(".//{*}Extension[@Category='windows.appExecutionAlias']")
+        require(len(aliases)==1 and aliases[0].get('Executable')=='SpokenMark-MCP.exe' and
+                aliases[0].find('{*}AppExecutionAlias/{*}ExecutionAlias').get('Alias')=='spokenmark-mcp.exe',
+                'Unexpected stdio alias')
         require(xml.find('.//{*}PackageDependency').get('Name')=='Microsoft.VCLibs.140.00.UWPDesktop',
                 'Missing runtime')
         print('Verified', len(names), 'entries and package SHA-256', checksum)

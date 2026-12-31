@@ -12,7 +12,7 @@ internal sealed class StoragePolicy {
  readonly string cohort;
  const string Tag=".spokenmark-retention";
  static string Config {get{return Path.Combine(Path.GetDirectoryName(Speech.Root),"storage-v1.txt");}}
- internal StoragePolicy(bool protect=false,int days=0,string id="-"){
+ internal StoragePolicy(bool protect=true,int days=0,string id="-"){
   if(Array.IndexOf(Delays,days)<0||(days==0?id!="-":!Regex.IsMatch(id,@"\A[a-f0-9]{32}\z")))throw new InvalidDataException();
   Encrypt=protect;Days=days;cohort=id;
  }
@@ -86,6 +86,42 @@ internal sealed class StoragePolicy {
    });
    thread.IsBackground=true;thread.SetApartmentState(ApartmentState.STA);thread.Start();
   }catch{Interlocked.Exchange(ref sweeping,0);}
+ }
+}
+// Portable, user-requested backup. Export only a closed meeting, never settings,
+// authorization, notes, indexes, diagnostics or incomplete transcript segments.
+internal static class MeetingExport {
+ static readonly string[] Names={"mix.wav","mix.flac","mix-reconstitue.wav","participants.wav","participants.flac",
+  "micro.wav","micro.flac","secours.wav","offset.txt","transcript.txt","transcript.srt","transcript.words"};
+ static void Validate(string d){
+  if(!String.Equals(Path.GetDirectoryName(Path.GetFullPath(d)),Path.GetFullPath(Speech.Root),StringComparison.OrdinalIgnoreCase)||
+    !MeetingVault.PlainItem(Speech.Root)||!MeetingVault.PlainItem(d)||Speech.Live(d)||AudioFiles.Mix(d)==null||
+    File.Exists(Path.Combine(d,"pending"))||File.Exists(Path.Combine(d,"capture.lock")))throw new IOException();
+ }
+ internal static void Save(string d,string file){
+  Validate(d);
+  file=Path.GetFullPath(file);
+  if(!file.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||
+    file.StartsWith(Path.GetFullPath(Speech.Root)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new IOException();
+  string tmp=Path.Combine(Path.GetDirectoryName(file),"."+Guid.NewGuid().ToString("N")+".partial");
+  if(File.Exists(file))throw new IOException();
+  bool created=false;
+  try{
+   using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+    created=true;
+    using(var zip=new System.IO.Compression.ZipArchive(output,System.IO.Compression.ZipArchiveMode.Create,true)){
+     foreach(string name in Names){
+      string path=Path.Combine(d,name);
+      if(!File.Exists(path))continue;
+      using(var input=MeetingVault.Open(path))
+      using(var entry=zip.CreateEntry(name,System.IO.Compression.CompressionLevel.NoCompression).Open())input.CopyTo(entry);
+     }
+    }
+    output.Flush(true);
+   }
+   Validate(d);
+   File.Move(tmp,file);created=false;
+  }finally{if(created)File.Delete(tmp);}
  }
 }
 // An explicit user action on a completed transcript. Only transcript files

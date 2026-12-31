@@ -46,7 +46,7 @@ Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-
 - Browser window titles are matched to the process using audio. If the meeting starts without a microphone session, audible playback and verified live call controls can trigger recording. There is no local voice track content until an input is available and the mic is confirmed on. Silent calls or hidden controls can delay detection.
 - **Google Meet in Chrome on Windows.** Open the Meet tab when joining. SpokenMark checks the microphone and leave buttons on the original tab through Windows accessibility. It keeps checking that tab in the background while Chrome exposes those controls. Automatic Picture-in-Picture can interrupt these checks.
 - **Muted in call** or **Unknown** keeps the local microphone silent in both its track and the mix. Incoming audio continues. When the control shows that the microphone is back on, recording of your voice resumes automatically. Turning off **My microphone** always takes priority.
-- When you enable automatic recording with microphone tracking at first launch, SpokenMark opens Chrome once to block automatic Picture-in-Picture for **meet.google.com** in the profile Chrome opens. Existing installations can run the same check in **Settings → Meet Picture-in-Picture → Set up Chrome for Meet**. To undo, change **Automatic picture-in-picture** in Chrome’s site settings for Meet. SpokenMark recognizes French and English controls.
+- Chrome setup is optional. Only **Settings → Meet Picture-in-Picture → Set up Chrome for Meet** opens Chrome to block automatic Picture-in-Picture for **meet.google.com** in the profile Chrome opens. To undo, change **Automatic picture-in-picture** in Chrome’s site settings for Meet. SpokenMark recognizes French and English controls.
 - If Chrome stops responding, a second call conflicts or the controls disappear, the mic track stays silent until the state is confirmed. Bring the meeting tab back into view. In a manual recording without a recognized meeting the mic stays silent too. If you turn off **Follow meeting mute**, recording can include your voice even while muted in the call.
 - **Test your setup first.** Windows can continue to show the mic in use. The app filters the captured signal locally. Brief mute changes between checks or delayed controls can be missed. If you start talking as you unmute, the beginning of a word may be clipped. For private conversations, turn off **My microphone** in SpokenMark or stop recording. Audio returned through speakers or loopback can still be recorded.
 
@@ -76,20 +76,23 @@ Deletion is unavailable during recording, processing or a paused job. Previously
 
 ## Where data goes
 
-- Capture, transcription and search work offline after installation. By default meetings are kept indefinitely. In **Settings → Local privacy**, opt into Windows user encryption for future recordings, transcripts and notes, or a separately confirmed Recycle Bin schedule. Processing and recovery files can be temporarily readable. Previously recorded meetings are left alone. The semantic index is encrypted for the Windows user. It is built on demand.
+- Capture, transcription and search work offline after installation. By default meetings are kept indefinitely. New profiles use Windows user protection for recordings after capture, transcripts and notes. Review **Settings → Local privacy** to change this or to opt into a Recycle Bin schedule. Before uninstalling, use **Transcripts → Export ZIP** for an unencrypted copy of the selected audio and transcript outside the app. Processing and recovery files can be temporarily readable. Previously recorded meetings are left alone. The semantic index is encrypted for the Windows user. It is built on demand.
 - New profiles use `%LOCALAPPDATA%\SpokenMark`. Upgrades reuse the existing EchoLocal profile when no new profile exists. This preserves recordings, exclusions and pairing. Existing relay addresses can retain their old name.
 - **Local MCP** uses `SpokenMark-MCP.exe --stdio`. The installer creates `spokenmark.mcp.json` in the profile. A connected client can forward retrieved text to its own provider. Review exclusions in **Search → MCP access**.
-- **Remote MCP is optional.** An authorized client can request text and metadata from the enabled meetings. Automatic sharing includes future completed transcripts, except exclusions. Closing the window keeps sharing active. Use **Stop sharing** to disable automatic reconnection and **Revoke access** to revoke pairings. [Self-hosting](docs/hosting.md) is available as an alternative to the managed relay.
+- With the Store package use the Windows app execution alias `spokenmark-mcp.exe` with `--stdio` from a local client. Verify the alias belongs to SpokenMark in Windows Settings.
+- **Remote MCP is optional.** An authorized client can request text and metadata from the enabled meetings. Automatic sharing includes future completed transcripts, except exclusions. At activation, unchecked meetings are excluded from both search and MCP until you restore them in MCP access. Obtain consent before sharing. Stop and exclude the meeting if someone withdraws. Closing the window keeps sharing active. Use **Stop sharing** to disable automatic reconnection and **Revoke access** to revoke pairings. [Self-hosting](docs/hosting.md) is available as an alternative to the managed relay.
+
+## Local transcription engines
+
+The accelerated Microsoft Store build uses a compatible Intel GPU when enough memory is available. The GPU encoder computes in FP32 from the original Whisper Large v3 Turbo weights. It starts with at least 5 GiB of available RAM and 6 GiB of commit headroom. The first GPU run creates a local cache of about 2.6 GB. When memory is tight or the GPU is unavailable, the optimized CPU engine uses the same model. Open Settings to choose the reference engine. Actual speed and word timings depend on your hardware, memory pressure and the audio.
 
 ## Code signing policy
 
-The GitHub installer for 0.4.6 is **unsigned**. We are applying to the SignPath Foundation program. The following credit applies only to releases explicitly marked as signed through that program.
+The GitHub installer for 0.4.6 is **unsigned**. Windows may show a SmartScreen warning. Check the [release notes and SHA-256 checksum](https://github.com/Savellia/SpokenMark/releases) before installing. The checksum verifies file integrity. It cannot establish the publisher's identity.
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+[Microsoft signs Store packages after certification](https://learn.microsoft.com/en-us/windows/apps/publish/faq/get-started-with-the-microsoft-store). This signature covers the MSIX distributed by the Store only. It does not cover downloads from GitHub.
 
-[Savellia](https://github.com/Savellia) maintains the project, reviews outside contributions and approves each signing request manually. Only project binaries built from the public repository by GitHub Actions qualify. Third-party binaries retain their upstream signatures, if any. Contributors with signing or repository write access must use multi-factor authentication. See the [privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md).
-
-Check the version's release notes before installing. For signed builds, verify a valid digital signature from **SignPath Foundation** under **Properties → Digital Signatures**. A SHA-256 checksum alone does not identify a publisher.
+[Savellia](https://github.com/Savellia) maintains the project and reviews outside contributions. Third-party binaries retain their upstream signatures, if any. Contributors with signing or repository write access must use multi-factor authentication. See the [privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md).
 
 ## Maintenance
 

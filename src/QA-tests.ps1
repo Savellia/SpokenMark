@@ -13,6 +13,7 @@ $s=$s.Replace(' public Dashboard(bool background=false){',@'
  static void Assert(bool ok,string msg){if(!ok)throw new Exception("Test "+msg);File.AppendAllText("results.txt",msg+" OK\r\n");}
  public static void Scenario(){
   CaptureChoice.Save(true,true);
+  new StoragePolicy(false).Save(); // Legacy profile with raw WAV checks below.
   using(var f=new Dashboard(true)){
    f.timer.Stop();f.animate.Stop();f.Show();Application.DoEvents();
    Assert(!f.Visible&&f.tray.Visible&&f.auto.Checked&&f.mic.Checked,"tray and defaults");

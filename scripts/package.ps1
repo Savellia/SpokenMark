@@ -37,8 +37,14 @@ if($CertificateThumbprint -and (!$TimestampUrl -or $TimestampUrl.Scheme -ne 'htt
 }
 if(!(Test-Path "$out\Whisper\ggml-large-v3-turbo.bin")){throw 'Build the full application first.'}
 if(!(Test-Path "$build\inventory.json")){throw 'Missing build inventory.'}
-if(!(Test-Path -LiteralPath "$build\release.sha256") -or (Get-Content "$build\release.sha256" -Raw) -ne (Get-FileHash "$root\scripts\public-files.txt").Hash){
- throw 'Run a fresh standard build with --release from the reviewed checkout.'
+$accelerated=Test-Path -LiteralPath "$build\store-accelerated.sha256"
+$marker="$build\release.sha256"
+if($accelerated){
+ if((Test-Path -LiteralPath $marker) -or !($StorePreview -or $StoreIdentityPath)){throw 'Use a separate accelerated build for Store packages only.'}
+ $marker="$build\store-accelerated.sha256"
+}
+if(!(Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw) -ne (Get-FileHash "$root\scripts\public-files.txt").Hash){
+ throw 'Run a fresh --release build from the reviewed checkout.'
 }
 if((Test-Path -LiteralPath $Destination) -and (Get-ChildItem -LiteralPath $Destination -Force|Select-Object -First 1)){throw 'Use an empty destination.'}
 $dist=(New-Item -ItemType Directory -Force $Destination).FullName
@@ -74,8 +80,9 @@ $mapping=@('[Files]', ('"{0}\AppxManifest.xml" "AppxManifest.xml"' -f $build),
 foreach($size in 44,50,150){$mapping+=('"{0}\artwork\mark-{1}.png" "Assets\mark-{1}.png"' -f $root,$size)}
 $inventory=Get-Content "$build\inventory.json" -Raw | ConvertFrom-Json -AsHashtable
 $allowed=@(Get-Content -LiteralPath "$root\packaging\portable-files.txt")
+if($accelerated){$allowed+=@(Get-Content -LiteralPath "$root\packaging\store-accelerator.txt")}
 if($inventory.Count -ne $allowed.Count -or (Compare-Object -ReferenceObject $allowed -DifferenceObject @($inventory.Keys) -CaseSensitive)){
- throw 'Inventory differs from the reviewed standard distribution.'
+ throw 'Inventory differs from the reviewed distribution.'
 }
 foreach($name in $inventory.Keys){
  if($name -eq 'SpokenMark-Install.exe'){continue}

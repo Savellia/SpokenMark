@@ -40,7 +40,7 @@ sealed class WelcomeChoice:SpokenForm {
   var card=Ui.Put(this,new Sheet(),28,152,516,114);
   Ui.Text(card,Lang.T("Micro coupé par défaut si muet ou état inconnu.","Mic off by default if muted or status is unknown."),15,8,486,40,10,true);
   Ui.Text(card,Lang.T("La sortie audio de secours peut inclure des notifications. Préviens les participants et obtiens les accords nécessaires.","Backup output capture may include notifications. Inform participants and obtain the necessary permissions."),15,45,486,57,10);
-  Ui.Text(this,Lang.T("En mode automatique, Chrome s’ouvrira une fois pour bloquer la mini-fenêtre automatique de Meet dans le profil ouvert.","In automatic mode, Chrome will open once to block automatic Picture-in-Picture for Meet in the profile it opens."),28,276,516,62,10);
+  Ui.Text(this,Lang.T("Vérifie le chiffrement dans Réglages. Avant de désinstaller, sauvegarde tes réunions via Transcriptions → Exporter ZIP.","Check encryption in Settings. Before uninstalling, back up your meetings in Transcripts → Export ZIP."),28,276,516,62,10);
   Ui.Text(this,Lang.T("Ton choix sera mémorisé. Tu pourras le modifier dans Capture.","Your choice will be saved. Change it in Record at any time."),28,344,516,37,10);
   var manual=Ui.Action(this,Lang.T("Mode manuel","Manual mode"),28,389,179,42);
   manual.DialogResult=DialogResult.No;CancelButton=manual;ActiveControl=manual;
@@ -60,7 +60,7 @@ sealed class PrivacyWindow:SpokenForm {
   Ui.Text(this,Lang.T("Confidentialité locale","Local privacy"),72,12,510,51,17,true);
   var safe=Ui.Put(this,new Sheet(),24,75,562,193);
   protection=Ui.Put(safe,new Switch{Text=Lang.T("Chiffrer les prochaines réunions","Encrypt future meetings"),Checked=original.Encrypt},17,11,524,35);
-  Ui.Text(safe,Lang.T("Après traitement, les pistes, les textes et les notes sont protégés par ton compte Windows. Des fichiers temporaires peuvent rester en clair pendant la capture et la transcription.","After processing, your Windows account protects tracks, transcripts and notes. Temporary files can remain unencrypted during recording and transcription."),17,49,526,70,10);
+  Ui.Text(safe,Lang.T("Les pistes sont chiffrées après capture. Les textes et les notes dépendent aussi de ton compte Windows. Capture, fichiers temporaires et travaux interrompus peuvent rester en clair.","Tracks are encrypted after capture. Text and notes also use your Windows account. Live recordings, temporary files and interrupted work can remain unencrypted."),17,49,526,70,10);
   Ui.Text(safe,Lang.T("La lecture se fait dans SpokenMark. Perdre ton profil Windows peut rendre les archives illisibles. Les accès MCP restent valables.","Use SpokenMark to play them. Losing your Windows profile may make archives unreadable. MCP access stays enabled."),17,119,526,63,10,true);
   var keep=Ui.Put(this,new Sheet(),24,282,562,182);
   Ui.Text(keep,Lang.T("Conserver mes réunions","Keep my meetings"),17,9,518,33,12,true);

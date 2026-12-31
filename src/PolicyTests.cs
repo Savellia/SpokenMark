@@ -125,6 +125,77 @@ static class PolicyTests {
   }
   Check(pass>27000&&stop>14500&&expired>60,"75 simulated minutes, 45000 synthetic PCM blocks including conflicts, mute and expiration");
  }
+ static void MeetPollTests(string url,string key,string title){
+  // Exercise the real join including a changed name or a disabled
+  // microphone on the final read, and a competitor arriving mid-poll.
+  for(int bad=0;bad<2048;bad++)foreach(bool open in new[]{true,false}){
+   string label=open?"Turn off microphone":"Activer le micro";
+   int reads=0,scopes=0,done=0;
+   bool intact;
+   var result=MeetingControls.PollMeet(key,delegate{
+    bool second=System.Threading.Interlocked.Increment(ref reads)==2;
+    if(second&&System.Threading.Volatile.Read(ref done)!=3)throw new Exception("Premature mic confirmation");
+    string name=(bad&1024)!=0?"Unrecognized":
+     second&&(bad&512)!=0?(open?"Turn on microphone":"Désactiver le micro"):label;
+    return new MeetingControls.MeetControl(name,(bad&(second?8:4))==0);
+   },delegate{
+    System.Threading.Interlocked.Increment(ref done);
+    return new MeetingControls.MeetControl((bad&64)==0?"Leave call":"Join now",(bad&16)==0);
+   },delegate{
+    System.Threading.Interlocked.Increment(ref done);
+    return new MeetingControls.MeetControl((bad&256)==0?title:title.Replace("bbbb","dddd"),(bad&32)==0);
+   },delegate{
+    System.Threading.Interlocked.Increment(ref done);
+    return (bad&128)==0?url:"about:blank";
+   },()=>(bad&(++scopes==1?1:2))==0,out intact);
+   var wanted=bad==0?(open?MicState.Open:MicState.Muted):MicState.Unknown;
+   if(result!=wanted||((bad&1)!=0&&(reads!=0||done!=0))||
+      (bad==0&&(reads!=2||scopes!=2||!intact)))throw new Exception("Pinned Meet poll "+bad);
+  }
+  Check(true,"4096 joined Meet observations including changes during PiP creation");
+  var pip=new MeetingControls.AutoPip();
+  pip.Observe(true,true,0);
+  pip.Observe(true,true,3,true);
+  pip.Observe(true,true,602,true);
+  Check(pip.Delay(802)==20&&pip.Delay(803)==80,"Manual PiP on the selected tab accelerates polling only once");
+  pip.Observe(true,true,910,false);
+  pip.Observe(true,false,1150,false);
+  Check(pip.Delay(1710)==20&&pip.Delay(1950)==80,"PiP dismissal and a later tab switch each start a bounded interval");
+ }
+ static void MeetAudioTests(string tmp){
+  // A 389 ms observation is still within the pre-existing deadline.
+  // Samples awaiting confirmation must never survive a mute or a loss
+  // of evidence. Exercise the real mic stem and mix, not just Ready().
+  foreach(var outcome in new[]{MicState.Open,MicState.Muted,MicState.Unknown}){
+   string dir=Directory.CreateDirectory(Path.Combine(tmp,"pip-"+outcome)).FullName;
+   using(var c=new Capture(Path.Combine(dir,"mix.wav"))){
+    c.Add(null);c.Add(null);c.FollowMeeting("",0);
+    c.TestState(MicState.Open,95*16,100*16);
+    var packet=new byte[320];
+    for(int k=0;k<160;k++)packet[2*k]=(byte)(45+k%80);
+    for(int ms=110;ms<=150;ms+=10)c.TestPacket(packet,ms*16);
+    c.TestState(MicState.Open,150*16,155*16);
+    for(int ms=160;ms<=580;ms+=10)c.TestPacket(packet,ms*16);
+    c.TestState(outcome,200*16,589*16);
+    c.TestPacket(packet,590*16);
+    c.TestState(MicState.Open,590*16,598*16);
+    for(int ms=600;ms<=620;ms+=10)c.TestPacket(packet,ms*16);
+    c.TestState(MicState.Open,620*16,630*16);
+    c.Flush(16000);
+   }
+   foreach(string stem in new[]{"micro.wav","mix.wav"})
+   using(var wave=new WaveFileReader(Path.Combine(dir,stem))){
+    var bytes=new byte[32000];
+    if(wave.Read(bytes,0,bytes.Length)!=bytes.Length)throw new Exception("PiP playback truncated");
+    for(int i=0;i<16000;i++){
+     bool accept=i>=100*16&&i<620*16&&(outcome==MicState.Open||i<150*16||i>=598*16);
+     if(BitConverter.ToInt16(bytes,i*2)!=(accept?45+i%80:0))
+      throw new Exception("PiP "+outcome+" "+stem+" at "+i);
+    }
+   }
+  }
+  Check(true,"389 ms Meet read preserves confirmed samples and drops doubtful audio in both tracks");
+ }
  static void MuteTests(){
   foreach(string app in new[]{"Teams","Meet"}){
    foreach(string s in new[]{"Turn off microphone (Ctrl + d)","Mute mic (Ctrl+Shift+M)","Désactiver le micro (Ctrl + Maj + M)","Couper le micro"})
@@ -173,6 +244,7 @@ static class PolicyTests {
    }
   }
   Check(true,"Original Chrome document and controls must agree across both reads (512 cases)");
+  MeetPollTests(exampleCall,meetKey,chromeTitle);
   OriginalTabSoak(exampleCall,meetKey,chromeTitle);
   Check(MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Retour à l’onglet",chromeTitle,meetKey,true)&&
         MeetingControls.PipEvidence("chrome",true,"about:blank","meet.google.com","Back to tab",chromeTitle,meetKey,true),
@@ -271,7 +343,39 @@ static class PolicyTests {
   Check(!timeline.Ready(34001),"Reject slow scans");
   timeline.Observe(MicState.Open,35000,35000);timeline.Observe(MicState.Open,35100,35100);timeline.Reset();
   Check(!timeline.Ready(35200),"Device switch requires new observations");
-  var cadence=new MeetingControls.MeetCadence();
+  var cadence=new MeetingControls.MicCadence();
+  for(int mask=0;mask<64;mask++){
+   bool allowed=MeetingControls.Restoring((mask&1)==0,(mask&2)!=0,(mask&4)==0,(mask&8)==0,(mask&16)==0,(mask&32)==0);
+   if(allowed!=(mask==0))throw new Exception("Unsafe Teams restore");
+  }
+  Check(true,"Only a stable linked floating window can enter the desktop restore check");
+  long checkedAt=2000;
+  Check(MeetingControls.DesktopSurvey.Renew(ref checkedAt,3100,3322,true,true)&&checkedAt==3100,
+   "A 222 ms full scan can only renew identity from its start time");
+  Check(MeetingControls.DesktopSurvey.Renew(ref checkedAt,4300,4500,false,true)&&checkedAt==3100&&
+   MeetingControls.DesktopSurvey.Renew(ref checkedAt,2800,4700,true,true)&&checkedAt==3100,
+   "Ignore completed scans of old Teams windows and previous generations");
+  Check(!MeetingControls.DesktopSurvey.Renew(ref checkedAt,4300,4550,true,false)&&checkedAt==3100,
+   "A duplicate, missing or replaced Teams control closes the interval");
+  Check(!MeetingControls.DesktopSurvey.Renew(ref checkedAt,4300,5600,true,true)&&checkedAt==3100&&
+   !MeetingControls.DesktopSurvey.Renew(ref checkedAt,5100,4900,true,true)&&checkedAt==3100,
+   "A late or future-dated scan cannot restore expired identity");
+  var desktop=new MeetingControls.MicCadence();
+  int normal=MeetingControls.MicCadence.DesktopPollMs;
+  desktop.Observed(MicState.Muted);
+  Check(desktop.ProbeMuted&&MeetingControls.MicCadence.MutedProbeMs<=12,"Teams probes a verified muted control without granting samples");
+  desktop.Observed(MicState.Open);
+  Check(desktop.Delay(normal)==1,"Teams confirms the first open read on the next clock tick");
+  desktop.Observed(MicState.Open);
+  Check(desktop.Delay(normal)==normal&&normal<=60,"Desktop polling returns to a bounded steady cadence");
+  desktop.Interrupted();desktop.Observed(MicState.Open);
+  Check(desktop.Delay(normal)==1,"Reconfirm after a control event even when both sampled names agree");
+  desktop.Observed(MicState.Unknown);
+  Check(desktop.Delay(normal)==0,"Immediate retry after the Teams toolbar disappears");
+  desktop.Observed(MicState.Unknown);
+  Check(desktop.Delay(normal)==normal,"No busy loop on a missing Teams toolbar");
+  Check(!MeetingControls.MicCadence.Invalidated(true,9,9)&&MeetingControls.MicCadence.Invalidated(true,9,10)&&
+   MeetingControls.MicCadence.Invalidated(false,9,9),"Only a desktop layout wake without any control revision requests a direct reread");
   cadence.Observed(MicState.Muted);
   Check(cadence.ProbeMuted&&cadence.Delay(80)==80,"Probe muted button without a full repeated DOM scan");
   cadence.Observed(MicState.Unknown);
@@ -299,8 +403,26 @@ static class PolicyTests {
    if(cut.EligibleFrames(2000,rate,rate,out earliest)!=0)throw new Exception("unknown packet");
   }
   Check(true,"Cut a mixed input packet at six sample rates, rounding toward silence");
+  // A geometry-only wake must be bracketed by fresh observations.
+  // Never extrapolate through a missing button to mask a dropout.
+  foreach(var nextState in new[]{MicState.Open,MicState.Muted,MicState.Unknown}){
+   var handoff=new MicTimeline();
+   handoff.Observe(MicState.Open,0,16);
+   handoff.Observe(MicState.Open,960,976);
+   handoff.Observe(nextState,1600,1648);
+   handoff.Observe(MicState.Open,5920,5952);
+   handoff.Observe(MicState.Open,5968,5984);
+   var sample=Enumerable.Repeat((short)79,6000).ToArray();
+   handoff.Filter(sample,0,sample.Length);
+   for(int i=0;i<sample.Length;i++){
+    bool expected=i>=16&&i<(nextState==MicState.Open?5968:960)||i>=5952&&i<5968;
+    if(sample[i]!=(expected?79:0))throw new Exception("Teams geometry and evidence at "+i);
+   }
+  }
+  Check(true,"Continuous handoff only with fresh evidence, never fill 270 ms of missing or muted audio");
   var tmp=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mic-tests");
   Directory.CreateDirectory(tmp);
+  MeetAudioTests(tmp);
   var edge=Directory.CreateDirectory(Path.Combine(tmp,"edge")).FullName;
   var impulse=new byte[3200];
   for(int j=0;j<1600;j++)impulse[2*j]=(byte)(j<717?91:37);
@@ -327,6 +449,36 @@ static class PolicyTests {
    }
   }
   Check(true,"Only the confirmed tail of the first packet reaches both the microphone stem and mix");
+  // The first consonant starts at the *first* confirmed sample, not the
+  // second poll. Exercise every offset in a 10 ms source packet, including
+  // an exact packet boundary, with a different value in the muted prefix.
+  var onset=Directory.CreateDirectory(Path.Combine(tmp,"onset")).FullName;
+  using(var c=new Capture(Path.Combine(onset,"mix.wav"))){
+   c.Add(null);c.Add(null);c.FollowMeeting("",0);
+   for(int n=0;n<160;n++){
+    int origin=n*480+1600,first=origin+n;
+    c.TestState(MicState.Muted,origin-25,origin-21);
+    c.TestState(MicState.Open,first-16,first);
+    var packet=new byte[320];
+    for(int k=0;k<160;k++)packet[2*k]=(byte)(k<n?93:31+(k-n)%32);
+    c.TestPacket(packet,origin+160);
+    c.TestState(MicState.Open,origin+169,origin+172);
+    c.TestState(MicState.Muted,origin+184,origin+187);
+   }
+   c.Flush(80000);
+  }
+  foreach(string stem in new[]{"mix.wav","micro.wav"}){
+   using(var wave=new WaveFileReader(Path.Combine(onset,stem))){
+    var bytes=new byte[160000];
+    if(wave.Read(bytes,0,bytes.Length)!=bytes.Length)throw new Exception("Missing onset data");
+    for(int i=0;i<80000;i++){
+     int n=(i-1600)/480,k=(i-1600)%480;
+     int want=i>=1600&&n<160&&k>=n&&k<160?31+(k-n)%32:0;
+     if(BitConverter.ToInt16(bytes,i*2)!=want)throw new Exception("First consonant or muted prefix at "+i);
+    }
+   }
+  }
+  Check(true,"All 160 onset offsets preserved in mic and mix without a single pre-open sample");
   byte[] local=new byte[3200],remote=new byte[64000];
   for(int n=0;n<remote.Length;n+=2){remote[n]=45;if(n<local.Length)local[n]=72;}
   string mix=Path.Combine(tmp,"mix.wav");
@@ -455,6 +607,12 @@ static class PolicyTests {
   long size=new FileInfo(Path.Combine(path,"mix.wav")).Length;
   Check(size>committed/3&&new FileInfo(Path.Combine(path,"micro.wav")).Length==size&&
     new FileInfo(Path.Combine(path,"participants.wav")).Length==size,"Writer shutdown preserves all three lengths");
+  Check(!Speech.DiskRoom(4294967295L)&&Speech.DiskRoom(4294967296L),"GPU disk boundary");
+  Check(Speech.GpuRoom(6144,7168)&&!Speech.GpuRoom(6143,7168)&&!Speech.GpuRoom(6144,7167)&&!Speech.GpuRoom(5120,6144),"GPU startup headroom");
+  Check(Speech.SelectDevice("Auto",true,false,true,false,false)=="GPU"&&Speech.SelectDevice("CPU",true,false,true,false,false)=="native","Automatic and CPU selection");
+  Check(Speech.SelectDevice("Auto",true,false,false,false,false)=="native"&&Speech.SelectDevice("Auto",true,true,true,false,false)=="native","CPU under memory pressure");
+  Check(Speech.SelectDevice("Auto",true,false,true,true,false)=="native"&&Speech.SelectDevice("Auto",true,false,true,true,true)=="Référence","GPU and native failure fallback");
+  Check(Speech.SelectDevice("Auto",false,false,true,false,false)=="Référence"&&Speech.SelectDevice("Référence",true,false,true,false,false)=="Référence","Unaccelerated and explicit reference");
   Check(Speech.Plan(16384,2200,3072,false,false,true)==Speech.Budget.Normal&&
     Speech.Plan(16384,1300,6000,false,false,false)==Speech.Budget.Economy,
     "Standard start and lower-memory CPU after a call");
@@ -471,12 +629,31 @@ static class PolicyTests {
     Speech.Plan(16384,1800,767,true,true,false)==Speech.Budget.Wait,
     "Warm engine hysteresis and critical pressure release");
  }
+ static void LongNotePaths(){
+  string home=Path.GetFullPath(Speech.Root);
+  string name="mcp-note-"+Guid.NewGuid().ToString("N")+".json";
+  int padding=226-home.Length-name.Length-2;
+  if(padding<1)throw new IOException("Use a shorter test workspace.");
+  string dir=Directory.CreateDirectory(Path.Combine(home,new string('d',padding))).FullName;
+  File.WriteAllText(Path.Combine(dir,MeetingVault.Marker),"v1");
+  string path=Path.Combine(dir,name);
+  Check(path.Length==226,"Long note fixture");
+  MeetingVault.WriteText(path,"Cherry",false);
+  Check(MeetingVault.Encrypted(path)&&MeetingVault.ReadText(path)=="Cherry","Long encrypted note");
+  MeetingVault.WriteText(path,"Peach",true);
+  MeetingVault.Finish(dir);
+  Check(MeetingVault.Encrypted(path)&&MeetingVault.ReadText(path)=="Peach","Long note replacement");
+  File.WriteAllText(path,"Plum");
+  MeetingVault.Finish(dir);
+  Check(MeetingVault.Encrypted(path)&&MeetingVault.ReadText(path)=="Plum","Long note protection");
+  Check(Directory.GetFiles(dir).Length==2,"No residual staging file");
+ }
  public static void Run(){
   Application.EnableVisualStyles();
   Cues();ReleaseChecks();
   Speech.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixtures");
   Directory.CreateDirectory(Speech.Root);
-  MuteTests();Reliability();DeleteTests();
+  MuteTests();Reliability();DeleteTests();LongNotePaths();
   Check(CaptureChoice.Follow,"Sync defaults on without changing existing consent");
   CaptureChoice.SetFollow(false);Check(!CaptureChoice.Follow,"Explicit independent microphone persists");
   CaptureChoice.SetFollow(true);Check(CaptureChoice.Follow,"Reenable sync");
@@ -494,11 +671,15 @@ static class PolicyTests {
   CaptureChoice.Ensure(delegate{asked++;return true;});
   Check(asked==2&&CaptureChoice.Automatic&&CaptureChoice.Microphone,"Explicit first-run acceptance");
   var initial=StoragePolicy.Read();
-  Check(!initial.Encrypt&&initial.Days==0,"Default keeps all archives");
+  Check(initial.Encrypt&&initial.Days==0,"New profiles protect and keep all archives");
+  initial.Change(false,0).Save();
+  Check(!StoragePolicy.Read().Encrypt,"Respect existing encryption opt-out");
+  initial.Save();
   using(var about=new AboutWindow()){
    var link=about.Controls.Find("SponsorLink",true).OfType<LinkLabel>().Single();
    Check(link.Text=="Manifst.net"&&link.AccessibleDescription=="https://manifst.net/"&&link.TabStop,"Sponsor link and accessible target");
    Check(about.Text==Lang.T("À propos de SpokenMark","About SpokenMark"),"Localized About title");
+   Check(about.Controls.Find("ReportProblem",true).Single().TabStop,"Report button accessible without sharing content");
    Snapshot(about,"about");
   }
   Snapshot(new LanguageUpdatesWindow(),"language-updates");
@@ -584,7 +765,25 @@ static class PolicyTests {
   using(var clear=MeetingVault.Open(wav))using(var dest=File.Create("original.wav"))clear.CopyTo(dest);
   File.Copy("original.wav",wav,true);
   File.WriteAllText(Path.Combine(dir,"capture.flac.tmp"),"SpokenMark-3:"+Path.GetFileName(dir));
-  AudioFiles.Archive(dir);Play(flac,audio);MeetingVault.Finish(dir);
+  File.WriteAllText(Path.Combine(dir,"pause"),"");
+  File.WriteAllText(Path.Combine(dir,"pending"),"");
+  string orphan=Path.Combine(dir,"participants.auto2.srt.0.writing.srt");
+  File.WriteAllText(orphan,"discard");File.WriteAllText(Path.Combine(dir,"other.wav"),"keep");
+  Speech.PrepareClosed(dir);Speech.PrepareClosed(dir);
+  Check(!File.Exists(orphan)&&File.Exists(Path.Combine(dir,"other.wav"))&&MeetingVault.Encrypted(flac)&&!File.Exists(wav),"Paused recovery protects FLAC and cleans only scratch files");
+  bool refusedExport=false;
+  string zip=Path.GetFullPath("test-export.zip");
+  try{MeetingExport.Save(dir,zip);}catch(IOException){refusedExport=true;}
+  Check(refusedExport&&!File.Exists(zip),"No export while pending");
+  File.Delete(Path.Combine(dir,"pause"));File.Delete(Path.Combine(dir,"pending"));
+  MeetingExport.Save(dir,zip);
+  using(var f=File.OpenRead(zip))using(var z=new System.IO.Compression.ZipArchive(f)){
+   Check(z.Entries.Count==3&&z.GetEntry("mix.flac")!=null&&z.GetEntry("transcript.words")!=null,"Export allowlist excludes metadata and unrelated files");
+   using(var r=new StreamReader(z.GetEntry("transcript.txt").Open()))Check(r.ReadToEnd().Contains("Cerise"),"Export readable outside DPAPI");
+  }
+  refusedExport=false;try{MeetingExport.Save(dir,zip);}catch(IOException){refusedExport=true;}
+  Check(refusedExport&&File.Exists(zip)&&!Directory.GetFiles(Path.GetDirectoryName(zip),"*.partial").Any(),"Existing export never overwritten");
+  Play(flac,audio);MeetingVault.Finish(dir);
   Check(MeetingVault.Encrypted(flac),"FLAC encrypted");
   Play(flac,audio);
   string decoded=AudioFiles.Unpack(flac);

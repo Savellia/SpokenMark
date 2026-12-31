@@ -56,11 +56,9 @@ class Entry {
    if(acquired){
     try{
      Application.EnableVisualStyles();
-     bool setupChrome=false;
-     try{CaptureChoice.Ensure(delegate{setupChrome=CaptureChoice.Ask();return setupChrome;});}
-     catch{Ui.Alert(null,Lang.T("Impossible de mémoriser le choix de capture. Aucun enregistrement ne démarrera.","The recording choice could not be saved. No recording will start."),Lang.T("Stockage indisponible","Storage unavailable"));return 1;}
+     try{CaptureChoice.Ensure(CaptureChoice.Ask);}
+    catch{Ui.Alert(null,Lang.T("Impossible de mémoriser le choix de capture. Aucun enregistrement ne démarrera.","The recording choice could not be saved. No recording will start."),Lang.T("Stockage indisponible","Storage unavailable"));return 1;}
      var app=new Dashboard(Array.IndexOf(args,"--tray")>=0);
-     if(setupChrome&&CaptureChoice.Follow)app.ConfigureMeetOnce();
      Modules.ResumeShare();
      Application.Run(app);
     }
@@ -774,21 +772,6 @@ class Dashboard:SpokenForm {
 #endif
   try{Speech.Resume();}catch(Exception ex){detail.Text=ex.Message;}
  }
- internal void ConfigureMeetOnce(){
-  if(ChromeMeetSetup.Chrome()==null)return;
-  EventHandler first=null;
-  first=delegate{
-   HandleCreated-=first;
-   BeginInvoke(new Action(delegate{
-    if(exiting||rec!=null||!auto.Checked||!mic.Checked||!syncMic.Checked)return;
-    ChromeMeetSetup.Start(this,delegate(ChromeMeetSetup.Result result){
-     if(!exiting)tray.ShowBalloonTip(6000,Lang.T("Mini-fenêtre Meet","Meet Picture-in-Picture"),
-      MeetPipSettings.Outcome(result),ToolTipIcon.Info);
-    });
-   }));
-  };
-  if(IsHandleCreated)first(this,EventArgs.Empty);else HandleCreated+=first;
- }
  void SaveChoice(){
   try{CaptureChoice.Save(auto.Checked,mic.Checked);}
   catch{Ui.Alert(this,Lang.T("Ce choix est actif pour cette session seulement. Vérifie le dossier du profil avant de quitter.","This setting applies to this session only. Check your profile folder before quitting."),Lang.T("Préférence non enregistrée","Preference not saved"));}
@@ -848,13 +831,22 @@ class Dashboard:SpokenForm {
    detail.Text=(source==""?Lang.T("Sortie complète","All output"):Lang.T("Audio de la réunion","Meeting audio"))+"   ·   "+MicDescription();
    ShowTime();
       previousWarning=rec.warning;RefreshTray();ViewChanged();
-   tray.ShowBalloonTip(5000,Lang.T("Enregistrement • ","Recording • ")+(app==""?Lang.T("Manuel","Manual"):app),rec.warning!=""?rec.warning:!mic.Checked?MicDescription():syncMic.Checked?(app==""?Lang.T("Réunion non identifiée. Micro coupé.","No meeting identified. Mic off."):Lang.T("Suivi automatique du micro. Son coupé si muet ou non confirmé.","Automatic mic tracking. Silent when muted or unconfirmed.")):Lang.T("Micro actif même en mode muet.","Mic stays on even when muted in the call."),ToolTipIcon.Info);
+   tray.ShowBalloonTip(5000,Lang.T("Enregistrement • ","Recording • ")+(app==""?Lang.T("Manuel","Manual"):app),rec.warning!=""?rec.warning:!mic.Checked?MicDescription():syncMic.Checked?(app==""?Lang.T("Réunion non identifiée. Micro coupé.","No meeting identified. Mic off."):Lang.T("Micro coupé si muet ou non confirmé.","Mic off when muted or unconfirmed.")+MeetHint(app)):Lang.T("Micro actif même en mode muet.","Mic stays on even when muted in the call."),ToolTipIcon.Info);
   }catch(Exception e){Fail(e.Message);}
  }
  void ShowTime(){
   stats.Text=Lang.T("10 dernières secondes    ·    Mono 16 kHz    ·    ","Last 10 seconds    ·    Mono 16 kHz    ·    ")+(rec.Bytes/1000000.0).ToString("0.0")+Lang.T(" Mo écrits"," MB written");
   Text="● REC  "+rec.Time.ToString(@"hh\:mm\:ss")+"   ·   SpokenMark";
   state.Text=(source==""?Lang.T("Capture manuelle","Manual recording"):source)+"   ·   "+rec.Time.ToString(@"hh\:mm\:ss");UpdateLive();
+ }
+ string MeetHint(string app){
+  if(app!="Meet"||!mic.Checked||!syncMic.Checked)return "";
+  try{
+   var flag=Path.Combine(Path.GetDirectoryName(Speech.Root),"meet-tip-seen");
+   if(File.Exists(flag))return "";
+   File.WriteAllText(flag,"1");
+   return Lang.T(" Mini-fenêtre facultative dans Réglages."," Optional Picture-in-Picture setup in Settings.");
+  }catch{return "";}
  }
  void End(){
   warnedUnknown=false;detail.BackColor=Color.Transparent;detail.ForeColor=Ui.Muted;

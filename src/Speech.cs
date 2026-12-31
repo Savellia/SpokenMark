@@ -54,8 +54,8 @@ sealed class MeetPipSettings:SpokenForm {
    "SpokenMark follows the microphone in the Meet tab. Automatic Picture-in-Picture can interrupt tracking."),25,58,522,62);
   Ui.Text(this,Lang.T("Chrome va s’ouvrir pour bloquer la mini-fenêtre automatique de meet.google.com dans le profil qu’il choisit.",
    "Chrome will open to block automatic Picture-in-Picture for meet.google.com in the profile it selects."),25,126,522,68,10,true);
-  var status=Ui.Text(this,Lang.T("Les autres sites gardent leurs réglages. Si le suivi se perd, la piste micro reste en pause jusqu’à confirmation.",
-   "Other sites keep their settings. If tracking is lost, the microphone track pauses until its state is confirmed."),25,206,522,84,10);
+  var status=Ui.Text(this,Lang.T("Facultatif. Pour annuler, règle « Picture-in-picture automatique » dans les paramètres du site Meet dans Chrome. Si le suivi est perdu, le micro reste en pause.",
+   "Optional. To undo, change Automatic Picture-in-Picture in Chrome’s site settings for Meet. The microphone pauses if tracking is lost."),25,206,522,84,10);
   var cancel=Ui.Action(this,Lang.T("Fermer","Close"),24,299,129,39);
   CancelButton=cancel;cancel.DialogResult=DialogResult.Cancel;
   var setup=Ui.Action(this,Lang.T("Configurer Chrome pour Meet","Set up Chrome for Meet"),170,299,376,39,null,true);
@@ -97,10 +97,10 @@ class Preferences:UserControl {
   Ui.Text(right,Lang.T("Whisper Large V3 Turbo    ·    Français et anglais","Whisper Large V3 Turbo    ·    French and English"),21,53,500,25,10,true,Ui.LR);
   var mode=Ui.Put(right,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=Lang.T("Moteur de transcription","Transcription engine")},22,83,500,31,Ui.LR);
   mode.Items.AddRange(new[]{Lang.T("Automatique   ·   GPU Intel puis processeur","Automatic   ·   Intel GPU, then CPU"),Lang.T("Processeur   ·   Moteur optimisé","CPU   ·   Optimized engine"),Lang.T("Référence   ·   Moteur initial","Reference   ·   Original engine")});
-  bool optimized=File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Whisper","Fast","spokenmark-engine.exe"));
+  bool optimized=Speech.Accelerated();
   mode.SelectedIndex=!optimized||Speech.Config=="Référence"?2:Speech.Config=="CPU"?1:0;
   mode.Enabled=optimized;
-  Ui.Text(right,Lang.T("La langue est détectée par passage, sans traduction. Le moteur choisi s’applique au passage suivant.","Language is detected per passage, without translation. Settings take effect with the next passage."),20,116,502,50,9.5f,false,Ui.LR);
+  Ui.Text(right,Lang.T("Détection de langue sans traduction. Cache GPU local de 2,6 Go au premier usage. Si la mémoire manque, le processeur prend le relais.","Language detection without translation. First GPU use creates a 2.6 GB local cache. Low memory switches processing to the CPU."),20,116,502,50,9.5f,false,Ui.LR);
   var direct=Ui.Put(right,new Switch{Text=Lang.T("Transcrire pendant la réunion","Transcribe during meetings"),Checked=Progressive},21,174,504,31,Ui.LR);
   Ui.Text(right,Lang.T("Décoche pour lancer le calcul à la fin de la réunion. Si la mémoire manque, le calcul attend puis reprend.","Turn off to transcribe after the call. If memory runs low, transcription pauses and resumes automatically."),21,208,502,48,9.3f,false,Ui.LR);
   var lower=Ui.Put(this,new Sheet(),28,377,976,155,Ui.LR);
@@ -163,7 +163,25 @@ class Library:UserControl {
  ListBox rows=new ListBox();
  RichTextBox body=new RichTextBox();
  Label status,heading,total,empty,hint;
- Button retry,pause,play,copy,find,remove;
+ Button retry,pause,play,copy,find,remove,export;
+ bool exporting;
+ async void ExportMeeting(){
+  if(exporting||current=="")return;
+  string folder=current;
+  if(!Ui.Confirm(this,Lang.T("Exporter sans chiffrement ?","Export without encryption?"),
+   Lang.T("La désinstallation peut effacer tes données. Le ZIP contient les pistes et la transcription disponible en clair. Choisis un dossier local privé, hors synchronisation. Les notes ne sont pas incluses.",
+    "Uninstalling may remove your data. The ZIP contains unencrypted tracks and any transcript. Choose a private local folder that does not sync. Notes are not included."),Lang.T("Continuer","Continue")))return;
+  using(var save=new SaveFileDialog{FileName=Path.GetFileName(folder)+".zip",Filter="ZIP (*.zip)|*.zip",DefaultExt="zip",RestoreDirectory=true}){
+   if(save.ShowDialog(this)!=DialogResult.OK)return;
+   string path=save.FileName;
+   exporting=true;export.Enabled=false;
+   try{
+    await System.Threading.Tasks.Task.Run(()=>MeetingExport.Save(folder,path));
+    if(!IsDisposed)Ui.Alert(this,Lang.T("Copie ZIP enregistrée.","ZIP backup saved."),"SpokenMark");
+   }catch{if(!IsDisposed)Ui.Alert(this,Lang.T("Export interrompu. Choisis un nouveau nom hors des réunions et vérifie l’espace libre.","Export failed. Use a new name outside the meeting library and check free space."),"SpokenMark");}
+   finally{exporting=false;if(!IsDisposed)ShowText();}
+  }
+ }
  TextBox query=new TextBox();
  string current="",loaded="";bool rendering;
  System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
@@ -235,6 +253,9 @@ class Library:UserControl {
   if(standalone)Ui.Mark(this,28,18,36);
   Ui.Text(this,Lang.T("Transcriptions","Transcripts"),standalone?76:26,15,440,42,19,true);
   total=Ui.Text(this,"",28,56,630,24);
+  export=Ui.Action(this,Lang.T("Exporter ZIP","Export ZIP"),677,28,165,37,ExportMeeting,false,Ui.RT);
+  export.Name="ExportMeeting";export.Enabled=false;
+  export.AccessibleDescription=Lang.T("Copie non chiffrée de la réunion sélectionnée","Unencrypted copy of the selected meeting");
   Ui.Action(this,Lang.T("Mes fichiers","My files"),857,28,147,37,()=>Ui.Folder(Speech.Root),false,Ui.RT);
   var rail=Ui.Put(this,new Sheet(),28,96,274,502,Ui.LT|AnchorStyles.Bottom);
   rows.DrawMode=DrawMode.OwnerDrawFixed;rows.ItemHeight=78;rows.IntegralHeight=false;rows.BorderStyle=BorderStyle.None;
@@ -344,6 +365,7 @@ class Library:UserControl {
   }catch(Exception e){status.Text=e.Message;}finally{rows.EndUpdate();rendering=false;}
  }
  void ShowText(){
+  export.Enabled=false;
   if(current==""||rows.SelectedItem==null){
    heading.Text=Lang.T("Aucune réunion","No meetings");status.Text="";body.Clear();loaded="";
    play.Enabled=copy.Enabled=find.Enabled=query.Enabled=pause.Visible=retry.Visible=remove.Visible=false;
@@ -359,6 +381,7 @@ class Library:UserControl {
    draftDisplayed=fresh;
    if(fresh)file=draft;
    bool live=Speech.Live(current);bool audio=!live&&AudioFiles.Mix(current)!=null;
+   export.Enabled=!exporting&&audio&&!queued&&!File.Exists(Path.Combine(current,"capture.lock"));
    play.Enabled=audio;pause.Visible=queued;pause.Text=File.Exists(Path.Combine(current,"pause"))?Lang.T("Reprendre","Resume"):Lang.T("Suspendre","Pause");
    status.Text=(queued?(fresh?Lang.T("Brouillon   ·   ","Draft   ·   "):File.Exists(file)?Lang.T("Version précédente   ·   ","Previous version   ·   "):""):"")+s;
    status.ForeColor=s.StartsWith(Lang.T("Échec","Failed"))?Ui.Red:s==Lang.T("Terminée","Complete")?Ui.Teal:Ui.Muted;

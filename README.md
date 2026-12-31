@@ -4,11 +4,11 @@
 
 **Just join the call. SpokenMark hits Record.**
 
-**[Download SpokenMark for Windows x64 (.exe)](https://github.com/Savellia/SpokenMark/releases/latest/download/SpokenMark-Setup-x64.exe)** · [Release notes and SHA-256](https://github.com/Savellia/SpokenMark/releases/latest)
+[![Get SpokenMark from the Microsoft Store](https://get.microsoft.com/images/en-us%20dark.svg)](https://apps.microsoft.com/detail/9PJBL9P9ZQRR)
 
-Windows 11 · Unsigned preview · Online setup downloads 1.9 GB once · No account required for local use
+**[Install from the Microsoft Store](https://apps.microsoft.com/detail/9PJBL9P9ZQRR) (recommended)** · Free for Windows 11 x64 · No SpokenMark account required
 
-[Code signing policy](#code-signing-policy) · [Privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md) · [Uninstall](docs/updates.md#portable-installation)
+[Other installation options](#other-installation-options) · [Code signing policy](#code-signing-policy) · [Privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md)
 
 Turn on **Automatic recording** once, then join Microsoft Teams or Google Meet as usual. SpokenMark runs in the Windows system tray. It starts recording when it detects your call and stops when the call ends. **No extra clicks per meeting.**
 
@@ -28,14 +28,22 @@ In the Windows app, open **Settings → About** or select **About SpokenMark** f
 
 ## Installation
 
-1. [Download the Windows installer](https://github.com/Savellia/SpokenMark/releases/latest/download/SpokenMark-Setup-x64.exe). Allow 2.1 GB of free space. This preview is unsigned. Windows may show a SmartScreen warning. Check the SHA-256 against the [release](https://github.com/Savellia/SpokenMark/releases/latest) and only proceed if you trust the download.
-2. Open **SpokenMark-Setup-x64.exe** and click **Install**. Setup fetches the models and tools from their upstream hosts, verifies the files, adds Start menu and Windows startup shortcuts, and opens SpokenMark. If prompted, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) first. After setup, recording, transcription and search work offline.
-3. Before joining a meeting, tell participants about recording and obtain the required permissions. The first launch offers **Enable with my microphone** or **Manual mode**. Automatic capture waits for an explicit choice. Your choices are remembered across restarts. Windows microphone access is required.
-4. Open **Record** to check both levels. The close button hides the window. To stop monitoring, right-click the tray icon and choose **Quit SpokenMark**.
+### Microsoft Store (recommended)
+
+[Get SpokenMark from the Microsoft Store](https://apps.microsoft.com/detail/9PJBL9P9ZQRR) and open it from the Start menu. Microsoft signs the package, and the Store handles updates. The download includes the speech and search models, so recording, transcription and search work offline after installation.
+
+### Other installation options
+
+- **GitHub installer** · [Download SpokenMark-Setup-x64.exe](https://github.com/Savellia/SpokenMark/releases/latest/download/SpokenMark-Setup-x64.exe). This installer is **unsigned** and may trigger a SmartScreen warning. Check the [release notes and SHA-256 checksum](https://github.com/Savellia/SpokenMark/releases/latest) before running it. Allow 2.1 GB of free space. Click **Install** to download and verify about 1.9 GB of models and tools. If prompted, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) first. [Update or remove this installation](docs/updates.md#github-installer-for-windows-x64).
+- **Portable build** · [Build SpokenMark from source](CONTRIBUTING.md#build-on-windows), keep the complete output folder together and launch **SpokenMark.exe**.
+
+### First launch
+
+1. Choose **Enable with my microphone** or **Manual mode**. SpokenMark remembers your choice. Automatic recording starts only if you enable it. Windows microphone access is required to record your voice.
+2. Before recording, tell participants and obtain the required permissions. Open **Record** to check both audio levels.
+3. Closing the window keeps SpokenMark running in the system tray. To stop monitoring, right-click the tray icon and choose **Quit SpokenMark**.
 
 Use an up-to-date x64 Windows 11 PC with .NET Framework 4.8 and a working Windows audio stack. The interface follows Windows. Choose English or French in **Settings → Language and updates** and restart to apply. Detection depends on the client and browser exposing audio sessions. When application capture stays silent, output capture may include notifications and other audio. Test a short meeting on your own setup.
-
-Prefer a portable copy? [Build SpokenMark from source](CONTRIBUTING.md#build-on-windows), keep the complete output folder together and launch **SpokenMark.exe**.
 
 ## Follow the meeting mute button
 
@@ -88,9 +96,9 @@ The accelerated Microsoft Store build uses a compatible Intel GPU when enough me
 
 ## Code signing policy
 
-The GitHub installer for 0.4.6 is **unsigned**. Windows may show a SmartScreen warning. Check the [release notes and SHA-256 checksum](https://github.com/Savellia/SpokenMark/releases) before installing. The checksum verifies file integrity. It cannot establish the publisher's identity.
+[Microsoft signs Store packages after certification](https://learn.microsoft.com/en-us/windows/apps/publish/faq/get-started-with-the-microsoft-store). This signature covers the MSIX distributed through the Microsoft Store.
 
-[Microsoft signs Store packages after certification](https://learn.microsoft.com/en-us/windows/apps/publish/faq/get-started-with-the-microsoft-store). This signature covers the MSIX distributed by the Store only. It does not cover downloads from GitHub.
+The [GitHub installer](#other-installation-options) is **unsigned**. Its SHA-256 checksum verifies file integrity. It cannot establish the publisher's identity.
 
 [Savellia](https://github.com/Savellia) maintains the project and reviews outside contributions. Third-party binaries retain their upstream signatures, if any. Contributors with signing or repository write access must use multi-factor authentication. See the [privacy policy](https://github.com/Savellia/SpokenMark/blob/main/PRIVACY.md).
 
